@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build installer/PKGBUILD (archinstoo-git) in a clean devtools chroot and drop
 # the package in /out. Runs inside a privileged archlinux:base-devel container;
 # the release workflow bind-mounts the PKGBUILD at /pkg and an output dir at /out
@@ -16,7 +16,7 @@ systemd-machine-id-setup
 # sudo secure_path puts /usr/local/bin first, so this shadows the real binary
 # for arch-nspawn (which invokes systemd-nspawn by name under sudo).
 cat >/usr/local/bin/systemd-nspawn <<'EOF'
-#!/bin/bash
+#!/bin/sh
 exec /usr/bin/systemd-nspawn --register=no --keep-unit "$@"
 EOF
 chmod +x /usr/local/bin/systemd-nspawn

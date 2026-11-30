@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 A2_ELEV="${A2_ELEV:-sudo}"
 # Strict
 set -e #uo pipefail
@@ -228,7 +228,7 @@ if [ "$A2_LIVE" = "1" ]; then
 	# with system users like sddm, polkitd, uuidd, systemd-journal, etc).
 	mkdir -p "$A2_PROFILE_DIR/airootfs/usr/local/bin"
 	cat >"$A2_PROFILE_DIR/airootfs/usr/local/bin/live-user-setup" <<SETUPEOF
-#!/bin/bash
+#!/bin/sh
 set -e
 if ! id "$A2_LIVE_USER" >/dev/null 2>&1; then
     useradd -m -G wheel,audio,video,input,storage,optical,network -s /bin/bash "$A2_LIVE_USER"
