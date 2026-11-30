@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 
 # goal was to document building archinstoo from a non systemd host
 # this involved quite a bit of bootstrapping, from a fresh alpine ISO

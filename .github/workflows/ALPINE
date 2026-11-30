@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 # The alpine.yaml job: a foreign host through --script bootstrap, archinstoo
 # pacstraps a real Arch target onto a loop disk. No bootloader: no EFI vars
 # in a container, nothing boots the disk.

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env sh
 set -e
 pacman-key --init
 if [ -d /root/archinstoo ]; then
