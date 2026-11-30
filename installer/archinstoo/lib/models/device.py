@@ -893,14 +893,8 @@ class _SubvolumeModificationSerialization(TypedDict):
 
 @dataclass
 class SubvolumeModification:
-	name: Path | str
+	name: Path
 	mountpoint: Path | None = None
-
-	def __post_init__(self) -> None:
-		# the menu builds these with a Path, parse_args() with the raw config
-		# string; is_default_root() compares against Path and silently missed
-		# every config-driven install until both shapes met here
-		self.name = Path(self.name)
 
 	@classmethod
 	def from_existing_subvol_info(
@@ -926,7 +920,7 @@ class SubvolumeModification:
 				else None
 			)
 
-			mods.append(cls(entry['name'], mountpoint))
+			mods.append(cls(Path(entry['name']), mountpoint))
 
 		return mods
 
