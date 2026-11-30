@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env sh
 # if we are root, check ISO
 if [ "$EUID" -eq 0 ]; then
 	if mountpoint -q /run/archiso/cowspace; then
