@@ -83,7 +83,7 @@ def test_efistub_entry_targets_image_partition(
 	boot, esp = _layout(layout)
 	inst = _installer(tmp_path, monkeypatch)
 	command = Mock()
-	inst._inst = Mock(arch_chroot=command)
+	inst.arch_chroot = command
 
 	inst._add_efistub_bootloader(boot, esp, Mock(), uki_enabled)
 
@@ -110,7 +110,7 @@ def test_efistub_uki_fallback_copies_from_esp(
 	uki = tmp_path / 'efi/EFI/Linux/arch-linux.efi'
 	uki.parent.mkdir(parents=True)
 	uki.write_text('uki')
-	inst._inst = Mock(arch_chroot=Mock(side_effect=SysCallError('nvram', 1)))
+	inst.arch_chroot = Mock(side_effect=SysCallError('nvram', 1))
 	monkeypatch.setattr(SysInfo, 'arch', staticmethod(lambda: 'x86_64'))
 
 	inst._add_efistub_bootloader(boot, esp, Mock(), uki_enabled=True)

@@ -69,7 +69,7 @@ def test_systemd_boot_entry_names_the_esp(
 		install, 'get_parent_device_path', lambda _path: Path('/dev/vda')
 	)
 	inst = _installer()
-	inst._inst = Mock(arch_chroot=calls.append)
+	inst.arch_chroot = Mock(side_effect=calls.append)
 	esp = _root('abcd-part')
 	esp.dev_path = Path('/dev/vda1')
 	esp.partn = 1
