@@ -92,7 +92,7 @@ _ELEV_TOOLS: 		Final = ("sudo", "doas", "run0", "su")  # order matters here
 _GLOBAL_VALUE_OPTIONS: 	Final = {"--dest-root"}
 
 
-_CONF_NAME: Final = "repos.ini"
+_CONF_NAME: Final = "conf.ini"
 
 
 @dataclass
@@ -103,7 +103,9 @@ class _RuntimeConfig:
 	use_color: 	bool = False
 	use_ssh: 	bool = False
 	use_shallow: 	bool = False
-	native_conf: 	Path | None = None
+	native: 	bool = False
+	head: 		bool = False
+	dest_root: 	Path | None = None
 	cache_dir: 	Path | None = None
 	cache_ttl: 	int = 3600
 	inst_cache: 	set[str] | None = None
@@ -179,7 +181,7 @@ class UpdateProbe(NamedTuple):
 
 
 class UpdateSpec(NamedTuple):
-	# One entry of the update source chain as (alias, url): a repos.ini section name
+	# One entry of the update source chain as (alias, url): a conf.ini section name
 	# or an explicit --repo-url. (None, None) is the built-in AUR backend.
 	alias: 	str | None = None
 	url: 	str | None = None
@@ -216,6 +218,7 @@ _GLOBAL_FLAG_OPTIONS: Final = {
 	"--use-ssh",
 	"--shallow",
 	"--native",
+	"--head",
 	"--version",
 	"-v",
 }
@@ -241,19 +244,38 @@ OFFICIAL_GIT_HOST: Final = "gitlab.archlinux.org"
 _DEFAULT_CONF: Final = f"""\
 # Example grimoire config. Manage with `grimoire repo`.
 # Top takes precedence. Spaces do not matter.
-# Template support: {{pkg}} = package name, {{pkgbase}} = its pkgbase
-# (Ie: amd-ucode -> linux-firmware)
+# Template support: {{pkg}} = package name (on the Arch GitLab: its pkgbase,
+# ie amd-ucode -> linux-firmware)
 
 # Insert a custom repo here. Examples can be found in the repo.
 
 # Default: Arch's official packages.
 [ARCH]
-https://{OFFICIAL_GIT_HOST}/archlinux/packaging/packages/{{pkgbase}}.git
+https://{OFFICIAL_GIT_HOST}/archlinux/packaging/packages/{{pkg}}.git
 
 # Off by default (AUR is opt-in).
 [AUR]
 false
+
+# Off by default: builds run with makepkg's `debug` option forced off, so no
+# <pkg>-debug companion is produced or installed. true forces it on.
+[DEBUG-PKGS]
+false
+
+# Optional: a custom makepkg (checkout dir or executable). Any extra settings can
+# live in ~/.config/pacman/makepkg.conf.
+#[MAKEPKG]
+#  ~/path/to/makepkg-checkout
 """
+
+# Reserved [SECTION] names holding a value instead of URLs: toggles (true/false) and
+# settings (free values, falsey/empty = unset). They never name a clone source, so
+# `repo --add` refuses them and every section walk skips them (AUR is special-cased
+# back in when enabled: it IS a source).
+_TOGGLE_SECTIONS: 	Final = ("AUR", "DEBUG-PKGS")
+_SETTING_SECTIONS: 	Final = ("MAKEPKG",)
+_RESERVED_SECTIONS: 	Final = (*_TOGGLE_SECTIONS, *_SETTING_SECTIONS)
+_FALSEY_TOKENS: 	Final = frozenset({"false", "no", "off", "0", "disabled"})
 
 _PACMAN_AUTH_RE: 	Final = re.compile(r'^\s*PACMAN_AUTH\s*=\s*\(?\s*"?([^"\s)]+)"?')
 _PACMAN_DBPATH_RE: 	Final = re.compile(r"^\s*DBPath\s*=\s*(\S+)")
@@ -339,7 +361,7 @@ def _repo_registry_path() -> Path:
 
 
 def _ensure_repos_conf() -> None:
-	# Seed a default repos.ini the first time a source is needed, so the default is
+	# Seed a default conf.ini the first time a source is needed, so the default is
 	# the official Arch repos (build from source) rather than the AUR. Best-effort:
 	# if the write fails, resolution falls back to the built-in AUR.
 	path = _repo_registry_path()
@@ -482,43 +504,15 @@ def _local_db_pkgbase(package: str) -> str | None:
 	return None
 
 
-def _db_pkgbase(package: str) -> str | None:
-	# pkgname -> pkgbase from the pacman DBs (each `desc` carries %BASE%): sync DBs for
-	# official split packages (amd-ucode -> linux-firmware), then the local db for
-	# foreign/AUR installs the sync DBs don't list. None when neither knows it.
+@cache
+def _official_pkgbase(package: str) -> str:
+	# pkgname -> pkgbase for the Arch GitLab (one repo per pkgbase), from the sync DBs'
+	# %BASE% like yay/paru use alpm's pkg.base(): amd-ucode -> linux-firmware. The local
+	# db covers an installed package since dropped from the repos. Falls back to the name.
 	for _repo, fields in _iter_sync_db_desc(f"{package}-"):
 		if fields.get("NAME") == package:
 			return fields.get("BASE") or package
-	return _local_db_pkgbase(package)
-
-
-def _aur_rpc_pkgbase(package: str) -> str | None:
-	# pkgname -> pkgbase from the AUR RPC: the only source for a split pkg that is neither
-	# installed nor in the sync DBs (a fresh `install`). Best-effort -- any network/parse
-	# failure or a miss returns None, so resolution stays offline-tolerant.
-	from urllib.request import urlopen
-
-	query = urllib.parse.urlencode({"arg[]": package})
-	url = f"https://aur.archlinux.org/rpc/v5/info?{query}"
-	if DEBUG:
-		print(f"+ GET {url}", file=sys.stderr)
-	try:
-		with urlopen(url, timeout=10) as response:
-			data = json.loads(response.read().decode())
-	except (OSError, ValueError):
-		return None
-	for entry in data.get("results", []):
-		if entry.get("Name") == package:
-			base = entry.get("PackageBase")
-			return base if isinstance(base, str) and base else None
-	return None
-
-
-@cache
-def _resolve_pkgbase(package: str) -> str:
-	# DB-only pkgbase (no network), for the Arch GitLab {pkgbase} template -- a gitlab
-	# package's base comes from the sync DBs, never the AUR. Falls back to the name.
-	return _db_pkgbase(package) or package
+	return _local_db_pkgbase(package) or package
 
 
 # GitLab constrains project paths, so devtools encodes each pkgbase with
@@ -538,18 +532,63 @@ def _official_project_path(pkgbase: str) -> str:
 	return "unix-tree" if path == "tree" else path
 
 
+def _aur_branches(names: Iterable[str]) -> set[str]:
+	# Which of `names` are branches (= pkgbases) on the AUR git mirror, in ONE ls-remote.
+	# Branch names carry no '/', so a bare pattern only matches refs/heads/<name>.
+	wanted = sorted(set(names))
+	if not wanted:
+		return set()
+	try:
+		output = run_command(_aur_mirror_lsremote_cmd(*wanted), capture=True)
+	except GrimoireErr:
+		return set()
+	return set(_lsremote_names(output)) & set(wanted)
+
+
+@cache
+def _aur_branch_exists(name: str) -> bool:
+	return name in _aur_branches([name])
+
+
+@cache
+def _aur_branch_builds(name: str) -> bool:
+	# True when branch `name` exists AND its .SRCINFO lists `pkgname = name`. A branch
+	# matching the name is not proof: pidgin is split from pidgin-gtkui, while branch
+	# `pidgin` builds libpurple/finch. Unfetchable .SRCINFO -> False (unconfirmed).
+	if not _aur_branch_exists(name):
+		return False
+	srcinfo = fetch_git_file(name, ".SRCINFO") or ""
+	return any(k == "pkgname" and v == name for k, v in _iter_srcinfo_kv(srcinfo))
+
+
 @cache
 def _aur_pkgbase(package: str) -> str:
-	# Branch name on the AUR git mirror (branch-per-pkgbase): DBs first, then the AUR RPC
-	# for an uninstalled split pkg. Used only at the mirror-access sites. Falls back to
-	# the name (a non-split pkg, or an offline RPC miss -- the clone then reports absence).
-	return _db_pkgbase(package) or _aur_rpc_pkgbase(package) or package
+	# Branch name on the AUR git mirror (branch-per-pkgbase). Git maps base -> names (a
+	# base's .SRCINFO) but has no name -> base index, so: local db (free, exact for
+	# installed packages), then the cached packages-meta index (exact for every live
+	# package, no per-package request). Offline, the name itself is all git can offer;
+	# exists_in_aur_mirror() checks that its branch really builds it.
+	local = _local_db_pkgbase(package)
+	if local:
+		return local
+	index = _aur_index()
+	return index.get(package, package) if index is not None else package
+
+
+def _aur_existing(names: Iterable[str]) -> dict[str, str]:
+	# name -> pkgbase for the `names` that are live AUR packages. The index answers for
+	# all of them at once; offline, one batched ls-remote keeps the names that are
+	# branches (non-split only -- git can't find a split name's base).
+	index = _aur_index()
+	if index is not None:
+		return {n: index[n] for n in names if n in index}
+	return {b: b for b in _aur_branches(names)}
 
 
 @cache
 def _sync_db_packages() -> tuple[tuple[str, str | None, str | None, str], ...]:
 	# Every package in the pacman sync DBs as (name, version, desc, repo). The index
-	# for the {pkgbase} templated search (the Arch GitLab has no listing). repo is the
+	# for the {pkg} templated search (the Arch GitLab has no listing). repo is the
 	# DB name (core/extra/cachyos/...) so results read like `pacman -Ss`; official
 	# repos build from the alias's source, third-party repos are skipped through RE.
 	# (see the search install loop). Every repo copy is listed (no dedup). gzip + zstd.
@@ -770,9 +809,10 @@ def _repos_section_end(lines: list[str], header_idx: int) -> int:
 
 def add_repo_alias(name: str, url: str) -> None:
 	# Edit the file textually so comments and commented-out sections survive.
-	if name == "AUR":
+	if name in _RESERVED_SECTIONS:
 		print(
-			"[AUR] is a reserved toggle (true/false); edit repos.ini to enable it.",
+			f"[{name}] is a reserved section, not a source; "
+			f"edit {_CONF_NAME} to change it.",
 			file=sys.stderr,
 		)
 		return
@@ -814,7 +854,22 @@ def remove_repo_alias(name: str) -> None:
 	print(f"Removed alias '{name}'")
 
 
+def _reject_pkgbase_template(value: str) -> None:
+	# `{pkgbase}` is gone: on the Arch GitLab `{pkg}` already resolves to the pkgbase,
+	# and on any other repo it could only ever be guessed (nothing knows a custom
+	# repo's pkgbase before cloning it). Fail loudly instead of cloning a literal.
+	if "{pkgbase}" in value:
+		raise GrimoireErr(
+			f"{{pkgbase}} was removed; use {{pkg}} in {value} (on "
+			f"{OFFICIAL_GIT_HOST} it resolves to the pkgbase automatically)"
+		)
+
+
 def resolve_repo_alias(name: str) -> list[str]:
+	# AUR never gets here (it's the None-URL backend); other reserved names hold a
+	# value, not URLs, so `--repo MAKEPKG` must not clone a path.
+	if name in _RESERVED_SECTIONS:
+		raise GrimoireErr(f"[{name}] is a reserved section, not a repo source")
 	urls = load_repo_registry().get(name)
 	if not urls:
 		raise GrimoireErr(
@@ -823,15 +878,83 @@ def resolve_repo_alias(name: str) -> list[str]:
 	return urls
 
 
-def _aur_enabled() -> bool:
-	# [AUR] is a reserved toggle section -- a true/false value, not a URL list. It turns
-	# the built-in AUR git backend on for the DEFAULT chain, search, and `list --repo AUR`.
-	# An explicit `--repo AUR` is a deliberate override and ignores this. Absent or a
-	# falsey/empty token = off (AUR is opt-in); a legacy URL value reads as on.
-	vals = load_repo_registry().get("AUR")
+def _toggle_enabled(name: str) -> bool:
+	# Read a reserved toggle section's value. Absent or a falsey/empty token = off
+	# (every toggle is opt-in); anything else = on, so a legacy URL value reads as on.
+	vals = load_repo_registry().get(name)
 	if not vals:
 		return False
-	return vals[0].strip().lower() not in ("false", "no", "off", "0", "disabled")
+	return vals[0].strip().lower() not in _FALSEY_TOKENS
+
+
+def _aur_enabled() -> bool:
+	# Turns the built-in AUR git backend on for the DEFAULT chain, search, and
+	# `list --repo AUR`. An explicit `--repo AUR` is a deliberate override and
+	# ignores this.
+	return _toggle_enabled("AUR")
+
+
+def _debug_pkgs_enabled() -> bool:
+	# Governs makepkg's `debug` option for every build grimoire runs (install,
+	# build, update). Off = no <pkg>-debug companion is produced, so none can be
+	# installed; on = force it even when makepkg.conf disables it.
+	return _toggle_enabled("DEBUG-PKGS")
+
+
+def _setting_values(name: str) -> list[str]:
+	# A reserved setting's values (all lines, whitespace/comma separated); a missing
+	# section or a falsey first token means unset -> [].
+	vals = [
+		tok
+		for line in load_repo_registry().get(name) or []
+		for tok in re.split(r"[\s,]+", line.strip())
+		if tok
+	]
+	if not vals or vals[0].lower() in _FALSEY_TOKENS:
+		return []
+	return vals
+
+
+def _makepkg() -> tuple[str, dict[str, str]]:
+	# [MAKEPKG]: the makepkg to run for builds AND .SRCINFO generation (a fork can
+	# change what it emits). A checkout dir or an executable; a lib/ beside it is
+	# exported as MAKEPKG_LIBRARY, else the fork would source the SYSTEM libmakepkg.
+	# An explicit MAKEPKG_LIBRARY in the environment wins. Unset -> system makepkg.
+	vals = _setting_values("MAKEPKG")
+	if not vals:
+		return "makepkg", {}
+	path = Path(vals[0]).expanduser()
+	exe = path / "makepkg" if path.is_dir() else path
+	if not (exe.is_file() and os.access(exe, os.X_OK)):
+		raise GrimoireErr(f"[MAKEPKG] {vals[0]}: no executable makepkg at {exe}")
+	lib = exe.parent / "lib"
+	if lib.is_dir() and "MAKEPKG_LIBRARY" not in os.environ:
+		return str(exe), {"MAKEPKG_LIBRARY": str(lib)}
+	return str(exe), {}
+
+
+def _run_makepkg(
+	args: Sequence[str], package_dir: Path, *, extra_env: dict[str, str] | None = None
+) -> str:
+	# --printsrcinfo / --packagelist style queries through the configured makepkg.
+	exe, env = _makepkg()
+	return run_command(
+		[exe, *args],
+		cwd=package_dir,
+		capture=True,
+		env={**os.environ, **env, **(extra_env or {})},
+	)
+
+
+def _source_sections() -> list[str]:
+	# Conf sections that name a clone source, in conf order (== precedence).
+	# Toggle sections hold a bool, not URLs; AUR earns its place in the chain only
+	# while enabled, the rest are feature switches and never clone.
+	return [
+		name
+		for name in load_repo_registry()
+		if name not in _RESERVED_SECTIONS or (name == "AUR" and _aur_enabled())
+	]
 
 
 def _resolve_repo_for_package(
@@ -858,27 +981,24 @@ def _resolve_repo_for_package(
 		return CloneSource(None, branch, subdir, [])
 
 	def _sub(value: str | None) -> str | None:
-		# Substitute `{pkg}`/`{pkgbase}` so one alias can template per package. In the URL
-		# path it selects a repo-per-package forge (e.g. the Arch GitLab); in the ref it
-		# selects a branch-per-package layout over ANY transport (e.g. `--rev {pkg}` on a
-		# bare SSH URL, where the forge `tree/{pkg}` shorthand isn't available). `{pkgbase}`
-		# resolves to the pkgbase first, so split packages (amd-ucode -> linux-firmware)
-		# hit the right repo/branch.
+		# Substitute `{pkg}` so one alias can template per package. In the URL path it
+		# selects a repo-per-package forge; in the ref a branch-per-package layout over
+		# ANY transport (e.g. `--rev {pkg}` on a bare SSH URL, where the forge
+		# `tree/{pkg}` shorthand isn't available). Elsewhere it's the literal name: we
+		# can't know a custom repo's pkgbase before cloning it.
 		if not (value and package):
 			return value
-		# The official GitLab stores projects under encoded paths (tree ->
-		# unix-tree, libsigc++ -> libsigcplusplus); any other host (and the
-		# branch/subdir templates, which never carry the host) gets the raw name.
-		official = OFFICIAL_GIT_HOST in value
-		if "{pkgbase}" in value:
-			base = _resolve_pkgbase(package)
-			value = value.replace(
-				"{pkgbase}", _official_project_path(base) if official else base
-			)
+		_reject_pkgbase_template(value)
 		if "{pkg}" in value:
-			value = value.replace(
-				"{pkg}", _official_project_path(package) if official else package
+			# The Arch GitLab is one repo per pkgbase under an encoded path (amd-ucode ->
+			# linux-firmware, tree -> unix-tree); the branch/subdir templates never carry
+			# the host, so they get the raw name.
+			name = (
+				_official_project_path(_official_pkgbase(package))
+				if OFFICIAL_GIT_HOST in value
+				else package
 			)
+			value = value.replace("{pkg}", name)
 		return value
 
 	def _resolve(raw: str) -> RepoRef:
@@ -898,11 +1018,11 @@ def _resolve_sources(
 	package: 	str | None = None,
 ) -> list[CloneSource]:
 	# Ordered source chain for a package op with no explicit --repo: every section in
-	# repos.ini, top to bottom (conf order == precedence). The first source that can
+	# conf.ini, top to bottom (conf order == precedence). The first source that can
 	# clone a PKGBUILD wins; later ones are fallbacks. An explicit --repo/--repo-url
 	# collapses to a single source. A section named "AUR" (or no conf at all) is the
-	# built-in AUR backend, encoded as a None repo_url. `package` resolves {pkg} /
-	# {pkgbase} templates per package (multi-package install/fetch resolves in a loop).
+	# built-in AUR backend, encoded as a None repo_url. `package` resolves {pkg}
+	# templates per package (multi-package install/fetch resolves in a loop).
 	alias =         getattr(args, "repo", None)
 	repo_url =      getattr(args, "repo_url", None)
 	branch =        getattr(args, "rev", None)
@@ -914,11 +1034,10 @@ def _resolve_sources(
 			)
 		]
 	sources: list[CloneSource] = []
-	for name in load_repo_registry():
+	for name in _source_sections():
 		if name == "AUR":
-			# Reserved toggle: include the built-in AUR backend only when enabled.
-			if _aur_enabled():
-				sources.append(CloneSource(None, branch, subdir, []))
+			# The built-in AUR backend, encoded as a None repo_url.
+			sources.append(CloneSource(None, branch, subdir, []))
 		else:
 			sources.append(
 				_resolve_repo_for_package(
@@ -1530,8 +1649,7 @@ def read_srcinfo(package_dir: Path) -> str:
 	if srcinfo_path.exists():
 		return srcinfo_path.read_text()
 	# Fallback to generating on the fly
-	output = run_command(["makepkg", "--printsrcinfo"], cwd=package_dir, capture=True)
-	return output
+	return _run_makepkg(["--printsrcinfo"], package_dir)
 
 
 def _iter_srcinfo_kv(srcinfo_content: str) -> Iterator[tuple[str, str]]:
@@ -1788,9 +1906,10 @@ def is_dependency_satisfied(dep: str) -> bool:
 
 
 @cache
-def package_provides(package: str) -> set[str] | None:
+def package_provides(branch: str) -> set[str] | None:
+	# pkgnames + provides of one mirror branch (a pkgbase, not resolved again).
 	provides: set[str] = set()
-	srcinfo = fetch_git_file(package, ".SRCINFO")
+	srcinfo = fetch_git_file(branch, ".SRCINFO")
 	if not srcinfo:
 		return provides or None
 	for key, value in _iter_srcinfo_kv(srcinfo):
@@ -1846,8 +1965,11 @@ def resolve_aur_dependency(dep: str) -> str | None:
 		add_candidate(f"{dep}{suffix}")
 	for base_candidate in _pkgbase_guesses(dep):
 		add_candidate(base_candidate)
-	for candidate in candidates:
-		provides = package_provides(candidate)
+	# Guesses are only worth a .SRCINFO fetch if they're real packages (most aren't):
+	# filter them all at once, then read each survivor off its base's branch.
+	existing = _aur_existing(candidates)
+	for candidate in (c for c in candidates if c in existing):
+		provides = package_provides(existing[candidate])
 		if not provides:
 			continue
 		if dep in provides:
@@ -1899,14 +2021,16 @@ def resolve_official_dependency(dep: str) -> str | None:
 def exists_in_aur_mirror(package: str) -> bool:
 	if is_debug_package(package):
 		return True
-	# Branch-per-pkgbase: resolve a split pkgname to its base branch (DBs, then AUR RPC).
-	try:
-		output = run_command(
-			_aur_mirror_lsremote_cmd(_aur_pkgbase(package)), capture=True
-		)
-	except GrimoireErr:
-		return False
-	return bool(output.strip())
+	# The index is the AUR's own list: it also rejects the ~50k branches the mirror
+	# keeps for deleted packages. Offline, fall back to git: an installed split's base
+	# branch, or a branch of that name that really builds it.
+	index = _aur_index()
+	if index is not None:
+		return package in index
+	base = _aur_pkgbase(package)
+	if base != package:
+		return _aur_branch_exists(base)
+	return _aur_branch_builds(package)
 
 
 def list_foreign_packages() -> dict[str, str]:
@@ -1993,7 +2117,7 @@ def list_repo_packages(name: str, dest_root: Path) -> None:
 	if name == "AUR":
 		if not _aur_enabled():
 			print(
-				"AUR is disabled. Set [AUR] = true in repos.ini to enable it.",
+				"AUR is disabled. Set [AUR] = true in conf.ini to enable it.",
 				file=sys.stderr,
 			)
 			return
@@ -2032,11 +2156,11 @@ def list_repo_packages(name: str, dest_root: Path) -> None:
 		os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
-def fetch_git_file(package: str, path: str) -> str | None:
+def fetch_git_file(branch: str, path: str) -> str | None:
+	# One file off a mirror branch (a pkgbase; callers resolve pkgnames first).
 	from urllib.request import urlopen
 
-	# The mirror is branch-per-pkgbase; a split pkgname resolves to its base branch.
-	safe_package = urllib.parse.quote(_aur_pkgbase(package))
+	safe_package = urllib.parse.quote(branch)
 	safe_path = path.lstrip("/")
 	url = f"{GITHUB_RAW_BASE}/{safe_package}/{safe_path}"
 	if DEBUG:
@@ -2055,7 +2179,7 @@ def fetch_git_file(package: str, path: str) -> str | None:
 
 
 def git_srcinfo_metadata(package: str) -> tuple[str, str | None] | None:
-	srcinfo = fetch_git_file(package, ".SRCINFO")
+	srcinfo = fetch_git_file(_aur_pkgbase(package), ".SRCINFO")
 	if not srcinfo:
 		return None
 	version, description = parse_srcinfo_metadata(srcinfo)
@@ -2065,15 +2189,24 @@ def git_srcinfo_metadata(package: str) -> tuple[str, str | None] | None:
 
 
 def install_official_packages(packages: Iterable[str], *, noconfirm: bool) -> None:
+	# Only ever called for build deps, so fresh installs go in as --asdeps (orphan-
+	# trackable via `pacman -Qdt`). An already-installed one (version bump to satisfy a
+	# constraint) goes in a separate call: --asdeps would rewrite its install reason and
+	# demote a package the user installed explicitly.
 	pkgs = sorted(set(packages))
 	if not pkgs:
 		return
-	cmd: list[str] = ["pacman", "-S", "--needed"]
-	if noconfirm:
-		cmd.append("--noconfirm")
-	cmd.extend(pkgs)
+	fresh = [p for p in pkgs if not is_installed(p)]
+	present = [p for p in pkgs if is_installed(p)]
 	print(f"Installing official packages: {' '.join(pkgs)}")
-	run_command(_elevate(cmd))
+	for group, extra in ((fresh, ["--asdeps"]), (present, [])):
+		if not group:
+			continue
+		cmd: list[str] = ["pacman", "-S", "--needed", *extra]
+		if noconfirm:
+			cmd.append("--noconfirm")
+		cmd.extend(group)
+		run_command(_elevate(cmd))
 	invalidate_inst_cache()
 
 
@@ -2142,14 +2275,14 @@ def _import_source_keys(package_dir: Path) -> None:
 	run_command(["gpg", "--import", *map(str, keys)], check=False)
 
 
-# --native builds route compiler flags through a generated makepkg.conf overlay.
-# Env-var injection can't work: makepkg's load_makepkg_config only preserves an
-# allowlist (PKGDEST..CARCH), then the conf files assign CFLAGS unconditionally.
-# The overlay replays makepkg's own config chain (which makepkg skips itself for
-# any non-/etc --config file), then appends the native flags. Literal
-# -march=native, not the expanded form: gcc and clang PKGBUILDs both accept it.
-_NATIVE_MAKEPKG_CONF: Final = """\
-# generated by grimoire --native (regenerated every run; do not edit)
+# Build-time settings grimoire owns (--native compiler flags, the [DEBUG-PKGS]
+# toggle) ride a generated makepkg.conf overlay. Env-var injection can't work:
+# makepkg's load_makepkg_config only preserves an allowlist (PKGDEST..CARCH),
+# then the conf files assign CFLAGS/OPTIONS unconditionally. The overlay replays
+# makepkg's own config chain (which makepkg skips itself for any non-/etc
+# --config file), then appends the overrides.
+_MAKEPKG_CONF_CHAIN: Final = """\
+# generated by grimoire (regenerated every run; do not edit)
 if [[ -r /etc/makepkg.conf ]]; then
 	source /etc/makepkg.conf
 fi
@@ -2164,18 +2297,248 @@ if [[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/pacman/makepkg.conf" ]]; then
 elif [[ -r "$HOME/.makepkg.conf" ]]; then
 	source "$HOME/.makepkg.conf"
 fi
+"""
+
+# Literal -march=native, not the expanded form: gcc and clang PKGBUILDs both
+# accept it.
+_NATIVE_FLAGS: Final = """\
 CFLAGS+=" -march=native -mtune=native"
 CXXFLAGS+=" -march=native -mtune=native"
 RUSTFLAGS+=" -C target-cpu=native"
 """
 
 
-def _write_native_conf(dest_root: Path) -> Path:
+def _write_makepkg_overlay(dest_root: Path, *, native: bool) -> Path:
 	# Plain file in dest_root: clean --clones only removes dirs, and makepkg
 	# only globs drop-ins from "<conf>.d/", which never exists for this name.
+	body = _MAKEPKG_CONF_CHAIN
+	if native:
+		body += _NATIVE_FLAGS
+	# OPTIONS is last-wins (makepkg's in_opt_array scans the array backwards), so
+	# appending here beats whatever the conf chain set. A PKGBUILD's own
+	# `options=()` still wins over both: makepkg reads it after OPTIONS.
+	body += f"OPTIONS+=({'debug' if _debug_pkgs_enabled() else '!debug'})\n"
 	dest_root.mkdir(parents=True, exist_ok=True)
-	path = dest_root / "native.makepkg.conf"
-	path.write_text(_NATIVE_MAKEPKG_CONF)
+	path = dest_root / "grimoire.makepkg.conf"
+	path.write_text(body)
+	return path
+
+
+# --head builds a release PKGBUILD from upstream's default branch. A sibling
+# buildfile (`makepkg -p`; makepkg requires it in the package dir) sources the
+# untouched PKGBUILD and swaps only the upstream source. makepkg runs prepare()
+# BEFORE pkgver(), then rewrites the buildfile's own `pkgver=` line and re-sources
+# it: so the overlay owns that line, and the PKGBUILD's functions are wrapped to
+# run with the release pkgver they were written against (+ dir symlinks for the
+# tarball layout they cd into).
+_HEAD_BUILDFILE: 	Final = "PKGBUILD.grimoire-head"
+_HEAD_SUMS: 		Final = (
+	"cksums", "md5sums", "sha1sums", "sha224sums",
+	"sha256sums", "sha384sums", "sha512sums", "b2sums",
+)
+_HEAD_SIG_EXTS: 	Final = (".sig", ".asc", ".sign")
+_PKGVER_FUNC_RE: 	Final = re.compile(r"^\s*pkgver\s*\(\s*\)", re.MULTILINE)
+_HEAD_BUILD_RE: 	Final = re.compile(r"\.r\d+\.g([0-9a-f]{7,})-[^-]+$")
+_ARCHIVE_RE: 		Final = re.compile(r"\.(tar(\.\w+)?|tgz|tbz2?|txz|zip|crate)$")
+# Release-download URL -> repo URL, for forges that embed the repo in the path.
+_FORGE_ARCHIVE_RES: 	Final = (
+	# GitLab (subgroups allowed): <repo>/-/archive|releases|package_files/...
+	(
+		re.compile(r"^(https?://[^/]+/.+?)/-/(?:archive|releases|package_files)/"),
+		r"\1",
+	),
+	(
+		re.compile(r"^https?://codeload\.github\.com/([^/]+/[^/]+)/"),
+		r"https://github.com/\1",
+	),
+	# GitHub, Gitea/Forgejo/Codeberg, sourcehut, Bitbucket (/get/)
+	(
+		re.compile(r"^(https?://[^/]+/[^/]+/[^/]+)/(?:archive|releases/download|get)/"),
+		r"\1",
+	),
+)
+_TWO_SEG_FORGES: 	Final = frozenset(
+	{"github.com", "codeberg.org", "gitea.com", "git.sr.ht", "bitbucket.org"}
+)
+
+# pkgver() never sorts below the packaged release: a tag scheme vercmp can't
+# order (or no tag at all) falls back to the release as the base.
+_HEAD_FUNCS: Final = r"""
+pkgver() {
+	cd "$srcdir/$_grimoire_src" || return
+	local tag base n
+	# a repo without tags is normal here; describe's "fatal:" would only be noise
+	if tag=$(git describe --tags --abbrev=0 2>/dev/null); then
+		base=$(sed -E 's|^[^0-9]*||; s|[-:/[:space:]]+|.|g' <<<"$tag")
+		n=$(git rev-list --count "$tag..HEAD")
+	else
+		n=$(git rev-list --count HEAD)
+	fi
+	if [[ -z $base ]] || (( $(vercmp "$base" "$_grimoire_relver") < 0 )); then
+		base=$_grimoire_relver
+	fi
+	printf '%s.r%s.g%s' "$base" "$n" "$(git rev-parse --short=7 HEAD)"
+}
+
+_grimoire_enter() {
+	local l
+	for l in "${_grimoire_links[@]}"; do
+		if [[ ! -e $srcdir/$l && ! -L $srcdir/$l ]]; then
+			ln -s "$_grimoire_src" "$srcdir/$l"
+		fi
+	done
+}
+
+for _f in prepare build check package "${pkgname[@]/#/package_}"; do
+	declare -F "$_f" >/dev/null || continue
+	eval "_grimoire_orig_$(declare -f "$_f")"
+	eval "$_f() { local pkgver=\$_grimoire_relver; _grimoire_enter; _grimoire_orig_$_f; }"
+done
+unset _f
+"""
+
+
+class HeadPlan(NamedTuple):
+	# Which source entry gets swapped for upstream git, and what follows from it.
+	slot: 		int
+	entry: 		str		# replacement source entry (name::git+url)
+	src_name: 	str		# clone dir under $srcdir
+	drop: 		list[int]	# detached signatures of the replaced tarball
+	links: 		list[str]	# tarball-style dirs the release functions cd into
+
+
+def _split_source(entry: str) -> tuple[str, str]:
+	name, sep, uri = entry.partition("::")
+	return (name, uri) if sep else ("", entry)
+
+
+def _source_filename(entry: str) -> str:
+	# makepkg's get_filename: the name:: prefix, else the URL basename (minus
+	# fragment/query, and minus .git for a git source).
+	name, uri = _split_source(entry)
+	if name:
+		return name
+	base = re.split(r"[#?]", uri, maxsplit=1)[0].rstrip("/").rsplit("/", 1)[-1]
+	return base.removesuffix(".git") if uri.startswith("git+") else base
+
+
+def _forge_repo_from_archive(uri: str) -> str | None:
+	for pattern, template in _FORGE_ARCHIVE_RES:
+		m = pattern.match(uri)
+		if m:
+			return m.expand(template)
+	return None
+
+
+def _forge_repo_from_homepage(url: str) -> str | None:
+	# url= usually names the repo on a forge; anything else (project site) is None.
+	parsed = urllib.parse.urlparse(url)
+	parts = [p for p in parsed.path.split("/") if p]
+	host = parsed.netloc
+	if parsed.scheme not in ("http", "https") or len(parts) < 2:
+		return None
+	if host in _TWO_SEG_FORGES:
+		parts = parts[:2]
+	elif "gitlab" in host:
+		parts = parts[: parts.index("-")] if "-" in parts else parts
+	else:
+		return None
+	return f"https://{host}/" + "/".join(parts).removesuffix(".git")
+
+
+def _plan_git_pin(sources: list[str]) -> HeadPlan | None:
+	# Already a git source pinned to #tag=/#commit= (common in [ARCH]): unpin it.
+	# The clone dir keeps its name, so the PKGBUILD's cd paths still hold.
+	for i, entry in enumerate(sources):
+		_, uri = _split_source(entry)
+		if uri.startswith("git+"):
+			bare = re.split(r"[#?]", uri, maxsplit=1)[0]
+			name = _source_filename(entry)
+			return HeadPlan(i, f"{name}::{bare}", name, [], [])
+	return None
+
+
+def _plan_archive(
+	sources: list[str], homepage: str | None, relver: str, pkgnames: list[str]
+) -> HeadPlan | None:
+	# The first release tarball (names the release pkgver) whose repo is known from
+	# its download URL, else from url=.
+	for i, entry in enumerate(sources):
+		_, uri = _split_source(entry)
+		fname = _source_filename(entry)
+		if relver not in uri and relver not in fname:
+			continue
+		repo = _forge_repo_from_archive(uri)
+		if repo is None and _ARCHIVE_RE.search(fname):
+			repo = homepage
+		if repo is None:
+			continue
+		name = repo.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+		sigs = {uri + ext for ext in _HEAD_SIG_EXTS}
+		drop = [j for j, e in enumerate(sources) if _split_source(e)[1] in sigs]
+		candidates = [
+			f"{name}-{relver}",
+			f"{name}-v{relver}",
+			_ARCHIVE_RE.sub("", fname),
+			*(f"{p}-{relver}" for p in pkgnames),
+		]
+		links = [c for c in dict.fromkeys(candidates) if c and c != name and "/" not in c]
+		return HeadPlan(i, f"{name}::git+{repo}", name, drop, links)
+	return None
+
+
+def _plan_head(srcinfo: str) -> HeadPlan | None:
+	sources = _srcinfo_values(srcinfo, "source")
+	relver = next(iter(_srcinfo_values(srcinfo, "pkgver")), "")
+	url = next(iter(_srcinfo_values(srcinfo, "url")), "")
+	pkgnames = _srcinfo_values(srcinfo, "pkgbase") + _srcinfo_values(srcinfo, "pkgname")
+	return _plan_git_pin(sources) or _plan_archive(
+		sources, _forge_repo_from_homepage(url), relver, pkgnames
+	)
+
+
+def _head_buildfile(plan: HeadPlan, sums: Sequence[str]) -> str:
+	q = shlex.quote
+	lines = [
+		"# generated by grimoire --head (regenerated every run; do not edit)",
+		'source "$startdir/PKGBUILD"',
+		"_grimoire_relver=$pkgver",
+		"pkgver=$pkgver",  # makepkg's update_pkgver rewrites this line
+		"makedepends+=(git)",
+		f"source[{plan.slot}]={q(plan.entry)}",
+		*(f"{s}[{plan.slot}]=SKIP" for s in sums),
+	]
+	lines.extend(
+		" ".join(["unset", q(f"source[{j}]"), *(q(f"{s}[{j}]") for s in sums)])
+		for j in plan.drop
+	)
+	if plan.drop:
+		# repack: makepkg pairs source/sums by index
+		lines += [f'{a}=("${{{a}[@]}}")' for a in ("source", *sums)]
+	lines += [
+		f"_grimoire_src={q(plan.src_name)}",
+		f"_grimoire_links=({' '.join(map(q, plan.links))})",
+	]
+	return "\n".join(lines) + "\n" + _HEAD_FUNCS
+
+
+def _write_head_buildfile(package_dir: Path) -> Path | None:
+	# None when the PKGBUILD already has a pkgver() (it tracks a VCS source itself).
+	if _PKGVER_FUNC_RE.search((package_dir / "PKGBUILD").read_text()):
+		print(style("==> --head: PKGBUILD has its own pkgver(), building as-is", DIM))
+		return None
+	srcinfo = read_srcinfo(package_dir)
+	plan = _plan_head(srcinfo)
+	if plan is None:
+		raise GrimoireErr(
+			f"--head: no upstream source found in {package_dir.name}'s PKGBUILD "
+			"(looked for a pinned git+ source, a forge release archive, url=)"
+		)
+	present = {k for k, _ in _iter_srcinfo_kv(srcinfo)}
+	sums = [s for s in _HEAD_SUMS if s in present]
+	path = package_dir / _HEAD_BUILDFILE
+	path.write_text(_head_buildfile(plan, sums))
+	print(style(f"==> --head: {plan.entry} via {path.name}", DIM))
 	return path
 
 
@@ -2242,27 +2605,73 @@ def print_native_flags() -> int:
 	return 0 if cflags or rustflags else 1
 
 
+def _prune_debug_artifacts(package_dir: Path) -> None:
+	# makepkg's install step picks up <pkg>-debug-<ver> whenever that file sits in
+	# PKGDEST, whatever OPTIONS says (makepkg's install_package globs by name). So
+	# forcing !debug is not enough on a tree that still holds one from an earlier
+	# build: drop those first. Build dir only (PKGDEST's default) -- a configured
+	# PKGDEST is the user's own package store, not ours to prune.
+	for stale in package_dir.glob("*-debug-*.pkg.tar*"):
+		stale.unlink(missing_ok=True)
+		print(style(f"==> dropping debug package {stale.name}", DIM))
+
+
 def build_and_install(
 	package_dir: 	Path,
 	*,
 	noconfirm: 	bool,
-	refresh: 	bool = False
+	refresh: 	bool = False,
+	as_dep: 	bool = False,
+	head: 		bool = False,
 ) -> None:
 	pkgbuild_path = package_dir / "PKGBUILD"
 	if not pkgbuild_path.exists():
 		raise GrimoireErr(f"PKGBUILD missing at {pkgbuild_path}")
+	if not _debug_pkgs_enabled():
+		_prune_debug_artifacts(package_dir)
+	# Every build goes through the overlay so the [DEBUG-PKGS] toggle holds for
+	# install, build and update alike; --native only adds to it.
+	overlay = _write_makepkg_overlay(
+		CONFIG.dest_root or package_dir.parent, native=CONFIG.native
+	)
+	exe, makepkg_env = _makepkg()
 	flags = "-sif" if refresh else "-si"
-	cmd = ["makepkg", flags, "--needed"]
-	if CONFIG.native_conf:
-		cmd += ["--config", str(CONFIG.native_conf)]
-		print(style(f"==> native CPU flags via {CONFIG.native_conf}", DIM))
+	cmd = [exe, flags, "--needed", "--config", str(overlay)]
+	if as_dep:
+		cmd.append("--asdeps")
+	buildfile = _write_head_buildfile(package_dir) if head else None
+	if buildfile:
+		cmd += ["-p", buildfile.name]
+	if CONFIG.native:
+		print(style(f"==> native CPU flags via {overlay}", DIM))
 	if noconfirm:
 		cmd.append("--noconfirm")
-	print(f"Building {package_dir.name} with makepkg")
+	print(f"Building {package_dir.name} with {exe}")
 	extra_env = _ssh_rewrite_git_env() if CONFIG.use_ssh else {}
-	run_command(cmd, cwd=package_dir, env={**os.environ, **extra_env})
+	run_command(cmd, cwd=package_dir, env={**os.environ, **makepkg_env, **extra_env})
 	print(f"Built package artifacts remain under {package_dir}")
 	invalidate_inst_cache()
+	if exe != "makepkg":
+		_report_uninstalled_builds(package_dir, overlay)
+
+
+def _report_uninstalled_builds(package_dir: Path, overlay: Path) -> None:
+	# A custom makepkg may build more than -i installs: list those so they stay one
+	# `pacman -U` away. --packagelist names every
+	# candidate; the files that exist are exactly what this build produced.
+	try:
+		listed = _run_makepkg(["--packagelist", "--config", str(overlay)], package_dir)
+	except GrimoireErr:
+		return
+	extras = [
+		f
+		for f in (Path(line.strip()) for line in listed.splitlines() if line.strip())
+		if f.is_file() and not is_installed(f.name.split(".pkg.tar")[0].rsplit("-", 3)[0])
+	]
+	if extras:
+		print(style("==> built, not installed (pacman -U to add):", CYAN))
+		for f in extras:
+			print(f"  {f}")
 
 
 def _classify_build_deps(
@@ -2371,13 +2780,15 @@ def install_package(
 	min_trust: 		TrustLevel | None = None,
 	submodules: 		bool = False,
 	local_dir: 		Path | None = None,
+	as_dep: 		bool = False,
 ) -> None:
 	visited = visited or set()
 	if package in visited:
 		return
 	visited.add(package)
 
-	if is_installed(package):
+	already_installed = is_installed(package)
+	if already_installed:
 		installed_ver = get_installed_version(package)
 		if update:
 			print(f"Updating {style(package, BOLD)} ({installed_ver} -> {update.target})")
@@ -2441,6 +2852,7 @@ def install_package(
 			verify=verify,
 			min_trust=min_trust,
 			submodules=submodules,
+			as_dep=True,
 		)
 
 	# Review gate for AUR PKGBUILDs (an origin-less / aur.archlinux.org clone). A custom
@@ -2451,7 +2863,16 @@ def install_package(
 		)
 
 	_import_source_keys(package_dir)
-	build_and_install(package_dir, noconfirm=noconfirm, refresh=refresh)
+	# --asdeps only on a fresh install: pacman keeps the existing reason on a rebuild,
+	# but an explicit flag would rewrite it and demote a user-installed package.
+	build_and_install(
+		package_dir,
+		noconfirm=noconfirm,
+		refresh=refresh,
+		as_dep=as_dep and not already_installed,
+		# deps build from their releases; only what was asked for tracks HEAD
+		head=CONFIG.head and not as_dep,
+	)
 
 
 def _find_pkgbuild_dir(clone_root: Path, package: str) -> Path | None:
@@ -2482,7 +2903,7 @@ def build_package(package: str, dest_root: Path, *, noconfirm: bool) -> None:
 			f"No fetched PKGBUILD for '{package}' under {clone_root}; "
 			f"run 'grimoire fetch {package}' first"
 		)
-	srcinfo = run_command(["makepkg", "--printsrcinfo"], cwd=package_dir, capture=True)
+	srcinfo = _run_makepkg(["--printsrcinfo"], package_dir)
 	(package_dir / ".SRCINFO").write_text(srcinfo)
 	install_package(
 		package, dest_root, refresh=False, noconfirm=noconfirm, local_dir=package_dir
@@ -2586,6 +3007,47 @@ def _probe_git_update(
 		return None
 	rv = parse_srcinfo_metadata(read_srcinfo(pkg_dir))[0]
 	return UpdateProbe(rv, None, None) if rv is not None else None
+
+
+def _vercmp(a: str, b: str) -> int:
+	return int(run_command(["vercmp", a, b], capture=True).strip())
+
+
+def _head_build_sha(package: str, installed: str | None) -> str | None:
+	# A --head build names its commit in its version (see _HEAD_FUNCS). *-git
+	# packages share the scheme but track HEAD through their own PKGBUILD.
+	if not installed or is_vcs_package(package):
+		return None
+	m = _HEAD_BUILD_RE.search(installed)
+	return m.group(1) if m else None
+
+
+def _probe_head_update(
+	package: 	str,
+	installed: 	str,
+	built_sha: 	str,
+	remote_version: str | None,
+	dest_root: 	Path,
+) -> UpdateProbe | None:
+	# Installed from --head: a release sorting above it is a plain update; else,
+	# under --head, a moved upstream HEAD is one. None keeps the installed build
+	# (a bare version mismatch would otherwise "update" it back to the release).
+	if remote_version and _vercmp(remote_version, installed) > 0:
+		return UpdateProbe(remote_version, None, None)
+	if not CONFIG.head:
+		print(f"Keeping {package} {installed} (--head build)", file=sys.stderr)
+		return None
+	clone = dest_root / package
+	pkg_dir = _find_pkgbuild_dir(clone, package) if clone.is_dir() else None
+	plan = _plan_head(read_srcinfo(pkg_dir)) if pkg_dir else None
+	if plan is None:
+		print(f"note: {package}: no upstream source to check HEAD", file=sys.stderr)
+		return None
+	upstream = _split_source(plan.entry)[1].removeprefix("git+")
+	head = _git_remote_head(upstream, None)
+	if head is None or head.startswith(built_sha):
+		return None
+	return UpdateProbe(None, head, built_sha)
 
 
 def _find_update_source(
@@ -2713,6 +3175,14 @@ def _plan_updates(
 			missing.append(package)
 			continue
 		winning[package] = source
+		built_sha = _head_build_sha(package, installed_version)
+		if built_sha and installed_version:
+			probe = _probe_head_update(
+				package, installed_version, built_sha, remote_version, dest_root
+			)
+			if probe is None:
+				continue
+			remote_version, remote_head, local_head = probe
 		if installed_version and remote_version and installed_version == remote_version:
 			continue
 		if remote_head:
@@ -2795,7 +3265,7 @@ def update_packages(
 
 	# Version-check each package against an ordered source chain (conf order ==
 	# precedence): an explicit --repo/--repo-url is the only source, otherwise every
-	# repos.ini section top to bottom, with the AUR backend as the section named "AUR"
+	# conf.ini section top to bottom, with the AUR backend as the section named "AUR"
 	# (or the implicit source when there is no conf). The first source that has the
 	# package decides its update and is reused for the rebuild; packages no source
 	# carries fall to `missing`.
@@ -2803,7 +3273,7 @@ def update_packages(
 		update_specs: list[UpdateSpec] = [UpdateSpec(repo, repo_url)]
 	else:
 		update_specs = [
-			UpdateSpec(name, None) for name in load_repo_registry()
+			UpdateSpec(name, None) for name in _source_sections()
 		] or [UpdateSpec(None, None)]
 
 	pending_updates, winning_source, missing = _plan_updates(
@@ -2860,8 +3330,14 @@ def _str_or_none(value: object) -> str | None:
 	return value if isinstance(value, str) else None
 
 
-def _fetch_aur_meta() -> list[tuple[str, str | None, str | None]] | None:
-	# Bulk AUR metadata dump: name + version + description for every package, one gzip.
+_AUR_INDEX_CACHE: Final = "aurindex.json"
+
+
+def _download_aur_meta() -> (
+	tuple[list[tuple[str, str | None, str | None]], dict[str, str]] | None
+):
+	# Bulk AUR metadata dump, one gzip: (name, version, description) rows for search, and
+	# the name -> pkgbase index for every live package (split packages included).
 	import gzip
 	from urllib.request import urlopen
 
@@ -2875,15 +3351,47 @@ def _fetch_aur_meta() -> list[tuple[str, str | None, str | None]] | None:
 		if DEBUG:
 			print(f"+ packages-meta failed: {exc}", file=sys.stderr)
 		return None
-	# raw is the packages-meta array (list of {Name, Version, Description}); iterate the
-	# decoded value directly -- json.loads is typed Any, so entry.get stays usable without
-	# narrowing it to list[Unknown]. A row is kept only when its Name is a string.
-	rows = [
-		(name, _str_or_none(entry.get("Version")), _str_or_none(entry.get("Description")))
-		for entry in raw
-		if isinstance((name := entry.get("Name")), str)
-	]
-	return rows or None
+	# raw is the packages-meta array (list of {Name, PackageBase, Version, Description});
+	# iterate the decoded value directly -- json.loads is typed Any, so entry.get stays
+	# usable without narrowing it to list[Unknown]. Kept only when Name is a string.
+	rows: list[tuple[str, str | None, str | None]] = []
+	index: dict[str, str] = {}
+	for entry in raw:
+		name = entry.get("Name")
+		if not isinstance(name, str):
+			continue
+		rows.append(
+			(name, _str_or_none(entry.get("Version")), _str_or_none(entry.get("Description")))
+		)
+		index[name] = _str_or_none(entry.get("PackageBase")) or name
+	return (rows, index) if rows else None
+
+
+def _fetch_aur_meta() -> list[tuple[str, str | None, str | None]] | None:
+	# Search rows; refreshes the pkgbase index from the same download as a side effect.
+	meta = _download_aur_meta()
+	if meta is None:
+		return None
+	rows, index = meta
+	_cache_put(_AUR_INDEX_CACHE, json.dumps(index))
+	return rows
+
+
+@cache
+def _aur_index() -> dict[str, str] | None:
+	# name -> pkgbase for every live AUR package; None when the dump is unreachable
+	# (callers fall back to git). Same download and TTL as search; a cold index also
+	# seeds the search rows, so a later search doesn't fetch it again.
+	def fetch() -> dict[str, str] | None:
+		meta = _download_aur_meta()
+		if meta is None:
+			return None
+		rows, index = meta
+		_cache_put("aurmeta.json", json.dumps(rows))
+		_write_completion_cache(rows)
+		return index
+
+	return cached_json(_AUR_INDEX_CACHE, CONFIG.cache_ttl, fetch)
 
 
 def _fetch_names_git() -> list[str] | None:
@@ -2911,11 +3419,15 @@ def _fetch_aur_packages_with_completion() -> (
 ):
 	rows = _fetch_aur_packages()
 	if rows:
-		# Plain-text name list for the shell completions (newline list greps fast).
-		path = _completion_cache_path()
-		if path is not None:
-			_atomic_write(path, "\n".join(row[0] for row in rows) + "\n")
+		_write_completion_cache(rows)
 	return rows
+
+
+def _write_completion_cache(rows: Sequence[tuple[str, str | None, str | None]]) -> None:
+	# Plain-text name list for the shell completions (newline list greps fast).
+	path = _completion_cache_path()
+	if path is not None:
+		_atomic_write(path, "\n".join(row[0] for row in rows) + "\n")
 
 
 def aur_packages() -> list[tuple[str, str | None, str | None]]:
@@ -3063,7 +3575,8 @@ def search_packages_repo(
 	# source = the pacman repo for sync-DB results (extra/cachyos/...) so a templated
 	# search reads like `pacman -Ss`; the alias name for an enumerable repo.
 	candidates: list[tuple[str, str | None, str | None, str]] = []
-	from_db = "{pkg}" in repo_url or "{pkgbase}" in repo_url
+	_reject_pkgbase_template(repo_url)
+	from_db = "{pkg}" in repo_url
 	if from_db:
 		# A template has no per-alias listing; fall back to the pacman sync DBs (the
 		# Arch GitLab case). Genuinely indexless aliases still error.
@@ -3403,16 +3916,14 @@ def _search_all_sources(
 	dest_root: 	Path,
 ) -> list[SearchResult]:
 	# Sources to search. An explicit --repo/--repo-url scopes to one; otherwise
-	# search every section in repos.ini (merged, like `pacman -Ss`) so an
+	# search every section in conf.ini (merged, like `pacman -Ss`) so an
 	# enabled alias shows up without --repo. (alias, url): alias "AUR" or
 	# (None, None) means the AUR backend. Mirrors update's _plan_updates fan-out.
 	if alias or repo_url:
 		sources: list[UpdateSpec] = [UpdateSpec(alias, repo_url)]
 	else:
 		sources = [
-			UpdateSpec(name, None)
-			for name in load_repo_registry()
-			if name != "AUR" or _aur_enabled()
+			UpdateSpec(name, None) for name in _source_sections()
 		] or [UpdateSpec(None, None)]
 
 	results: list[SearchResult] = []
@@ -3533,6 +4044,12 @@ def build_parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
 		action="store_true",
 		help="Build with native CPU optimization (-march=native, and "
 		"-C target-cpu=native for Rust) via a generated makepkg.conf overlay",
+	)
+	parser.add_argument(
+		"--head",
+		action="store_true",
+		help="Build requested packages from upstream's default branch instead of "
+		"the PKGBUILD's release (deps stay on releases)",
 	)
 	subparsers = parser.add_subparsers(dest="command")
 
@@ -3767,7 +4284,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
 	)
 
 	repo_parser = subparsers.add_parser(
-		"repo", help="Manage repo URL aliases in repos.ini"
+		"repo", help="Manage repo URL aliases in conf.ini"
 	)
 	repo_group = repo_parser.add_mutually_exclusive_group()
 	repo_group.add_argument(
@@ -3844,6 +4361,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901  argparse comm
 	dest_root = Path(args.dest_root).expanduser().resolve()
 	refresh: bool = bool(args.refresh)
 
+	CONFIG.dest_root = dest_root
 	CONFIG.cache_dir = dest_root / ".searchcache"
 	if refresh:
 		# --refresh means "give me fresh data": expire every read,
@@ -3852,8 +4370,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901  argparse comm
 	CONFIG.use_color = not getattr(args, "no_color", False) and sys.stdout.isatty()
 	CONFIG.use_ssh = bool(getattr(args, "use_ssh", False))
 	CONFIG.use_shallow = bool(getattr(args, "shallow", False))
-	if getattr(args, "native", False):
-		CONFIG.native_conf = _write_native_conf(dest_root)
+	CONFIG.native = bool(getattr(args, "native", False))
+	CONFIG.head = bool(getattr(args, "head", False))
 	# Never block on an interactive git auth prompt (e.g. a 404 clone of a templated
 	# URL); fail fast instead. Configured credential helpers still work.
 	os.environ.setdefault("GIT_TERMINAL_PROMPT", "0")
@@ -3874,7 +4392,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901  argparse comm
 		parser.print_help()
 		return 0
 
-	# Seed a default repos.ini ([ARCH] + AUR toggle) on first use, so every command sees
+	# Seed a default conf.ini ([ARCH] + AUR toggle) on first use, so every command sees
 	# the official default base. Idempotent: no-ops once the conf exists.
 	_ensure_repos_conf()
 
@@ -4093,9 +4611,14 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901  argparse comm
 					)
 					return 0
 				for name, urls in registry.items():
-					if name == "AUR":
-						state = "enabled" if _aur_enabled() else "disabled"
-						print(f"[AUR] (built-in mirror, {state})")
+					if name in _TOGGLE_SECTIONS:
+						kind = "built-in mirror" if name == "AUR" else "toggle"
+						state = "enabled" if _toggle_enabled(name) else "disabled"
+						print(f"[{name}] ({kind}, {state})")
+						continue
+					if name in _SETTING_SECTIONS:
+						vals = _setting_values(name)
+						print(f"[{name}] (setting, {' '.join(vals) or 'unset'})")
 						continue
 					print(f"[{name}]")
 					for url in urls:
@@ -4121,185 +4644,213 @@ if __name__ == "__main__":
 		sys.exit(130)
 
 #h8d13washere
-# class _RuntimeConfig  :95
-# class DependencySet  :112
-#     def all_build_deps(self)  :119
-# class SearchResult  :124
-# class UpdateCandidate  :141
-# class UpdateContext  :153
-# class RepoRef  :161
-# class UpdateProbe  :169
-# class UpdateSpec  :177
-# class CloneSource  :184
-# class GrimoireErr  :194
-# def _xdg_config_home()  :268
-# def _makepkg_conf_paths()  :272
-# def _pacman_db_path()  :281
-# def _read_pacman_auth()  :293
-# def _get_elev()  :307
-# def _elevate(cmd)  :317
-# def _repo_registry_path()  :326
-# def _ensure_repos_conf()  :330
-# def style(text)  :342
-# def prompt_confirm(message)  :348
-# def is_debug_package(name)  :358
-# def is_regex(pattern)  :362
-# def is_vcs_package(name)  :366
-# def get_aur_remote()  :371
-# def _aur_mirror_lsremote_cmd()  :376
-# def _lsremote_first_sha(output)  :380
-# def _lsremote_names(output)  :388
-# def _iter_db_descs(db, name_prefix)  :399
-# def _iter_sync_db_desc(name_prefix)  :422
-# def _local_db_descs(name_prefix)  :439
-# def _local_db_pkgbase(package)  :459
-# def _db_pkgbase(package)  :474
-# def _aur_rpc_pkgbase(package)  :484
-# def _resolve_pkgbase(package)  :507
-# def _official_project_path(pkgbase)  :522
-# def _aur_pkgbase(package)  :531
-# def _sync_db_packages()  :539
-# def _sync_db_signature()  :553
-# def _sync_db_packages_cached()  :571
-# def _maybe_ssh_rewrite(url)  :582
-# def _remote_for(url)  :597
-# def _ssh_rewrite_git_env()  :603
-# def _ensure_scheme(url)  :619
-# def _split_forge_path(parts, markers, ref_offset, gate)  :634
-# def parse_repo_url(url)  :657
-#     def _rebuild(repo_parts, ref, sub)  :667
-# def _forge_raw_url(clone_url, ref, path)  :701
-# def load_repo_registry()  :726
-# def _repos_section_end(lines, header_idx)  :748
-# def add_repo_alias(name, url)  :760
-# def remove_repo_alias(name)  :790
-# def resolve_repo_alias(name)  :806
-# def _aur_enabled()  :815
-# def _resolve_repo_for_package(package, alias, repo_url, branch, subdir)  :826
-#     def _sub(value)  :849
-#     def _resolve(raw)  :873
-# def _resolve_sources(args, package)  :885
-# def _cache_get(key, ttl)  :920
-# def _atomic_write(path, payload)  :933
-# def _cache_put(key, payload)  :942
-# def _completion_cache_path()  :948
-# def cached_json(key, ttl, fetch)  :956
-# def clear_search_cache()  :977
-# def _remove_clone(package, dest_root)  :992
-# def clean_clones(dest_root)  :1003
-# def run_command(cmd, cwd, capture, check, env)  :1020
-# def run_command(cmd, cwd, capture, check, env)  :1031
-# def run_command(cmd, cwd, capture, check, env)  :1041
-# def _resolve_build_dir(clone_root, subdir)  :1073
-# def _resolve_package_dir(clone_root, subdir, package)  :1085
-# def _tree_has(package_dir, ref, path)  :1099
-# def _build_subpath(package_dir, ref, subdir, package)  :1113
-# def _subdir_hint(package_dir, ref, package)  :1127
-# def _http_status(url)  :1146
-# def _remote_pkgbuild_present(url, ref, subdir, package)  :1161
-# def _clone_with_fallback(package_dir, candidates, package)  :1187
-# def _normalize_git_url(url)  :1254
-# def _clone_origin(package_dir)  :1270
-# def _is_aur_origin(origin)  :1281
-# def _origin_label(package_dir)  :1287
-# def _init_submodules(clone_root)  :1296
-# def ensure_clone(package, dest_root, source, refresh, submodules)  :1309
-# def _clone_resolved(package, dest_root, refresh, submodules, source, sources)  :1415
-# def _reuse_existing_clone(package, dest_root, sources, submodules)  :1435
-# def _clone_any_source(package, dest_root, sources, refresh, submodules)  :1465
-# def read_srcinfo(package_dir)  :1517
-# def _iter_srcinfo_kv(srcinfo_content)  :1526
-# def _assemble_version(pkgver, pkgrel, epoch)  :1537
-# def parse_dependencies(srcinfo_content)  :1556
-# def _normalize_dep(dep_entry)  :1588
-# def _pkgbase_guesses(dep)  :1597
-# def parse_srcinfo_metadata(srcinfo_content)  :1608
-# def _reset_git_worktree(package_dir, refs)  :1622
-# def _ref_is_annotated_tag(package_dir, ref)  :1654
-# def _classify_verify_failure(output, min_trust)  :1666
-# def _verify_signature(package_dir, package, ref, min_trust)  :1686
-# def _pacman_returns_zero(args)  :1727
-# def invalidate_inst_cache()  :1743
-# def _list_local_db_packages()  :1747
-# def installed_package_set()  :1753
-# def is_installed(package)  :1766
-# def exists_in_sync_repo(package)  :1771
-# def is_dependency_satisfied(dep)  :1775
-# def package_provides(package)  :1780
-# def _search_aur_candidates(dep, limit)  :1793
-# def resolve_aur_dependency(dep)  :1820
-#     def add_candidate(name)  :1826
-# def resolve_official_dependency(dep)  :1862
-# def exists_in_aur_mirror(package)  :1884
-# def list_foreign_packages()  :1897
-# def _local_head(package_dir)  :1915
-# def _git_remote_head(url, ref)  :1927
-# def _aur_remote_head(package)  :1937
-# def get_installed_version(package)  :1948
-# def list_installed_packages()  :1960
-# def list_repo_packages(name, dest_root)  :1974
-# def fetch_git_file(package, path)  :2020
-# def git_srcinfo_metadata(package)  :2042
-# def install_official_packages(packages, noconfirm)  :2052
-# def collect_missing_official_packages(package, dest_root, refresh, visited)  :2065
-# def _import_source_keys(package_dir)  :2111
-# def _write_native_conf(dest_root)  :2158
-# def _parse_cc1_flags(gcc_trace)  :2167
-# def _parse_rust_features(cfg)  :2180
-# def _expanded_native(cmd, parse)  :2191
-# def print_native_flags()  :2205
-# def build_and_install(package_dir, noconfirm, refresh)  :2230
-# def _classify_build_deps(deps, package)  :2253
-# def _confirm_aur_dependencies(aur_dependencies, virtual_providers)  :2283
-# def _page_file(path)  :2301
-# def _review_pkgbuild(package_dir, package, diff_base)  :2313
-# def install_package(package, dest_root, refresh, noconfirm, visited, preinstalled_official, source, sources, update, verify, min_trust, submodules, local_dir)  :2344
-# def _find_pkgbuild_dir(clone_root, package)  :2442
-# def build_package(package, dest_root, noconfirm)  :2459
-# def remove_package(package, noconfirm)  :2477
-# def get_ignored_packages()  :2495
-# def _resolve_update_spec(package, alias, url, branch, subdir)  :2519
-# def _probe_aur_update(package, dest_root)  :2535
-# def _probe_git_update(package, dest_root, source, refresh)  :2549
-# def _find_update_source(package, update_specs, dest_root, refresh, branch, subdir)  :2576
-# def _run_system_update(noconfirm)  :2598
-# def _collect_update_candidates(targets)  :2619
-# def _update_target_label(candidate)  :2639
-# def _update_source_label(repo, repo_url, update_specs)  :2648
-# def _plan_updates(candidates, update_specs, dest_root, ignored, skip_devel, refresh, branch, subdir)  :2661
-# def _rebuild_updates(selected, winning_source, dest_root, refresh, noconfirm)  :2721
-# def _print_missing_notes(missing, source_label)  :2752
-# def update_packages(dest_root, refresh, noconfirm, update_system, include_devel, targets, repo, repo_url, branch, subdir)  :2759
-# def search_packages(regex, needle, limit)  :2835
-# def _str_or_none(value)  :2844
-# def _fetch_aur_meta()  :2848
-# def _fetch_names_git()  :2874
-# def _fetch_aur_packages()  :2879
-# def _fetch_aur_packages_with_completion()  :2894
-# def aur_packages()  :2906
-# def compute_match_score(name, regex, needle)  :2916
-# def search_packages_git(regex, needle, limit)  :2941
-# def _repo_package_names(repo_url, branch, subdir, clone_dir)  :2973
-# def _enumerate_repo(repo_url, branch, subdir, dest_root)  :3007
-# def search_packages_repo(repo_url, branch, subdir, regex, needle, limit, source, dest_root, alias)  :3032
-# def order_search_results(results)  :3102
-# def format_search_result(index, result)  :3107
-# def format_search_result_plain(result)  :3134
-# def print_search_results(results)  :3146
-# def interactive_select_updates(candidates)  :3154
-# def parse_selection(selection, max_index)  :3190
-# def interactive_select_results(results)  :3226
-# def _join_values(values, sort)  :3252
-# def _srcinfo_values(srcinfo_content, key)  :3257
-# def srcinfo_info_fields(package, srcinfo_content, repo)  :3261
-#     def first(key)  :3268
-#     def join(values)  :3272
-# def print_info_fields(fields)  :3292
-# def _print_info_summary(package, description, deps)  :3298
-# def inspect_package(package, dest_root, refresh, target, source, sources, plain)  :3320
-# def fetch_package(package, dest_root, refresh, source, sources, verify, min_trust, submodules)  :3353
-# def _search_all_sources(alias, repo_url, regex, needle, limit, branch, subdir, dest_root)  :3379
-# def _install_search_picks(selected, dest_root, explicit_url, branch, subdir, refresh, noconfirm)  :3432
-# def build_parser()  :3480
-# def main(argv)  :3785
+# class _RuntimeConfig  :99
+# class DependencySet  :118
+#     def all_build_deps(self)  :125
+# class SearchResult  :130
+# class UpdateCandidate  :147
+# class UpdateContext  :159
+# class RepoRef  :167
+# class UpdateProbe  :175
+# class UpdateSpec  :183
+# class CloneSource  :190
+# class GrimoireErr  :200
+# def _xdg_config_home()  :294
+# def _makepkg_conf_paths()  :298
+# def _pacman_db_path()  :307
+# def _read_pacman_auth()  :319
+# def _get_elev()  :333
+# def _elevate(cmd)  :346
+# def _repo_registry_path()  :359
+# def _ensure_repos_conf()  :363
+# def style(text)  :375
+# def prompt_confirm(message)  :381
+# def is_debug_package(name)  :391
+# def is_regex(pattern)  :395
+# def is_vcs_package(name)  :399
+# def get_aur_remote()  :404
+# def _aur_mirror_lsremote_cmd()  :409
+# def _lsremote_first_sha(output)  :413
+# def _lsremote_names(output)  :421
+# def _iter_db_descs(db, name_prefix)  :432
+# def _iter_sync_db_desc(name_prefix)  :455
+# def _local_db_descs(name_prefix)  :472
+# def _local_db_pkgbase(package)  :492
+# def _official_pkgbase(package)  :508
+# def _official_project_path(pkgbase)  :527
+# def _aur_branches(names)  :535
+# def _aur_branch_exists(name)  :549
+# def _aur_branch_builds(name)  :554
+# def _aur_pkgbase(package)  :565
+# def _aur_existing(names)  :578
+# def _sync_db_packages()  :589
+# def _sync_db_signature()  :603
+# def _sync_db_packages_cached()  :621
+# def _maybe_ssh_rewrite(url)  :632
+# def _remote_for(url)  :647
+# def _ssh_rewrite_git_env()  :653
+# def _ensure_scheme(url)  :669
+# def _split_forge_path(parts, markers, ref_offset, gate)  :684
+# def parse_repo_url(url)  :707
+#     def _rebuild(repo_parts, ref, sub)  :717
+# def _forge_raw_url(clone_url, ref, path)  :751
+# def load_repo_registry()  :776
+# def _repos_section_end(lines, header_idx)  :798
+# def add_repo_alias(name, url)  :810
+# def remove_repo_alias(name)  :841
+# def _reject_pkgbase_template(value)  :857
+# def resolve_repo_alias(name)  :868
+# def _toggle_enabled(name)  :881
+# def _aur_enabled()  :890
+# def _debug_pkgs_enabled()  :897
+# def _setting_values(name)  :904
+# def _makepkg()  :918
+# def _run_makepkg(args, package_dir, extra_env)  :936
+# def _source_sections()  :949
+# def _resolve_repo_for_package(package, alias, repo_url, branch, subdir)  :960
+#     def _sub(value)  :983
+#     def _resolve(raw)  :1004
+# def _resolve_sources(args, package)  :1016
+# def _cache_get(key, ttl)  :1050
+# def _atomic_write(path, payload)  :1063
+# def _cache_put(key, payload)  :1072
+# def _completion_cache_path()  :1078
+# def cached_json(key, ttl, fetch)  :1086
+# def clear_search_cache()  :1107
+# def _remove_clone(package, dest_root)  :1122
+# def clean_clones(dest_root)  :1133
+# def run_command(cmd, cwd, capture, check, env)  :1150
+# def run_command(cmd, cwd, capture, check, env)  :1161
+# def run_command(cmd, cwd, capture, check, env)  :1171
+# def _resolve_build_dir(clone_root, subdir)  :1203
+# def _resolve_package_dir(clone_root, subdir, package)  :1215
+# def _tree_has(package_dir, ref, path)  :1229
+# def _build_subpath(package_dir, ref, subdir, package)  :1243
+# def _subdir_hint(package_dir, ref, package)  :1257
+# def _http_status(url)  :1276
+# def _remote_pkgbuild_present(url, ref, subdir, package)  :1291
+# def _clone_with_fallback(package_dir, candidates, package)  :1317
+# def _normalize_git_url(url)  :1384
+# def _clone_origin(package_dir)  :1400
+# def _is_aur_origin(origin)  :1411
+# def _origin_label(package_dir)  :1417
+# def _init_submodules(clone_root)  :1426
+# def ensure_clone(package, dest_root, source, refresh, submodules)  :1439
+# def _clone_resolved(package, dest_root, refresh, submodules, source, sources)  :1545
+# def _reuse_existing_clone(package, dest_root, sources, submodules)  :1565
+# def _clone_any_source(package, dest_root, sources, refresh, submodules)  :1595
+# def read_srcinfo(package_dir)  :1647
+# def _iter_srcinfo_kv(srcinfo_content)  :1655
+# def _assemble_version(pkgver, pkgrel, epoch)  :1666
+# def parse_dependencies(srcinfo_content)  :1685
+# def _normalize_dep(dep_entry)  :1717
+# def _pkgbase_guesses(dep)  :1726
+# def parse_srcinfo_metadata(srcinfo_content)  :1737
+# def _reset_git_worktree(package_dir, refs)  :1751
+# def _ref_is_annotated_tag(package_dir, ref)  :1783
+# def _classify_verify_failure(output, min_trust)  :1795
+# def _verify_signature(package_dir, package, ref, min_trust)  :1815
+# def _pacman_returns_zero(args)  :1856
+# def invalidate_inst_cache()  :1872
+# def _list_local_db_packages()  :1876
+# def installed_package_set()  :1882
+# def is_installed(package)  :1895
+# def exists_in_sync_repo(package)  :1900
+# def is_dependency_satisfied(dep)  :1904
+# def package_provides(branch)  :1909
+# def _search_aur_candidates(dep, limit)  :1923
+# def resolve_aur_dependency(dep)  :1950
+#     def add_candidate(name)  :1956
+# def resolve_official_dependency(dep)  :1995
+# def exists_in_aur_mirror(package)  :2021
+# def list_foreign_packages()  :2036
+# def _local_head(package_dir)  :2054
+# def _git_remote_head(url, ref)  :2066
+# def _aur_remote_head(package)  :2076
+# def get_installed_version(package)  :2087
+# def list_installed_packages()  :2099
+# def list_repo_packages(name, dest_root)  :2113
+# def fetch_git_file(branch, path)  :2159
+# def git_srcinfo_metadata(package)  :2181
+# def install_official_packages(packages, noconfirm)  :2191
+# def collect_missing_official_packages(package, dest_root, refresh, visited)  :2213
+# def _import_source_keys(package_dir)  :2259
+# def _write_makepkg_overlay(dest_root, native)  :2311
+# class HeadPlan  :2401
+# def _split_source(entry)  :2410
+# def _source_filename(entry)  :2415
+# def _forge_repo_from_archive(uri)  :2425
+# def _forge_repo_from_homepage(url)  :2433
+# def _plan_git_pin(sources)  :2449
+# def _plan_archive(sources, homepage, relver, pkgnames)  :2461
+# def _plan_head(srcinfo)  :2490
+# def _head_buildfile(plan, sums)  :2500
+# def _write_head_buildfile(package_dir)  :2525
+# def _parse_cc1_flags(gcc_trace)  :2545
+# def _parse_rust_features(cfg)  :2558
+# def _expanded_native(cmd, parse)  :2569
+# def print_native_flags()  :2583
+# def _prune_debug_artifacts(package_dir)  :2608
+# def build_and_install(package_dir, noconfirm, refresh, as_dep, head)  :2619
+# def _report_uninstalled_builds(package_dir, overlay)  :2658
+# def _classify_build_deps(deps, package)  :2677
+# def _confirm_aur_dependencies(aur_dependencies, virtual_providers)  :2707
+# def _page_file(path)  :2725
+# def _review_pkgbuild(package_dir, package, diff_base)  :2737
+# def install_package(package, dest_root, refresh, noconfirm, visited, preinstalled_official, source, sources, update, verify, min_trust, submodules, local_dir, as_dep)  :2768
+# def _find_pkgbuild_dir(clone_root, package)  :2878
+# def build_package(package, dest_root, noconfirm)  :2895
+# def remove_package(package, noconfirm)  :2913
+# def get_ignored_packages()  :2931
+# def _resolve_update_spec(package, alias, url, branch, subdir)  :2955
+# def _probe_aur_update(package, dest_root)  :2971
+# def _probe_git_update(package, dest_root, source, refresh)  :2985
+# def _vercmp(a, b)  :3012
+# def _head_build_sha(package, installed)  :3016
+# def _probe_head_update(package, installed, built_sha, remote_version, dest_root)  :3025
+# def _find_update_source(package, update_specs, dest_root, refresh, branch, subdir)  :3053
+# def _run_system_update(noconfirm)  :3075
+# def _collect_update_candidates(targets)  :3096
+# def _update_target_label(candidate)  :3116
+# def _update_source_label(repo, repo_url, update_specs)  :3125
+# def _plan_updates(candidates, update_specs, dest_root, ignored, skip_devel, refresh, branch, subdir)  :3138
+# def _rebuild_updates(selected, winning_source, dest_root, refresh, noconfirm)  :3206
+# def _print_missing_notes(missing, source_label)  :3237
+# def update_packages(dest_root, refresh, noconfirm, update_system, include_devel, targets, repo, repo_url, branch, subdir)  :3244
+# def search_packages(regex, needle, limit)  :3320
+# def _str_or_none(value)  :3329
+# def _download_aur_meta()  :3336
+# def _fetch_aur_meta()  :3370
+# def _aur_index()  :3381
+#     def fetch()  :3385
+# def _fetch_names_git()  :3397
+# def _fetch_aur_packages()  :3402
+# def _fetch_aur_packages_with_completion()  :3417
+# def _write_completion_cache(rows)  :3426
+# def aur_packages()  :3433
+# def compute_match_score(name, regex, needle)  :3443
+# def search_packages_git(regex, needle, limit)  :3468
+# def _repo_package_names(repo_url, branch, subdir, clone_dir)  :3500
+# def _enumerate_repo(repo_url, branch, subdir, dest_root)  :3534
+# def search_packages_repo(repo_url, branch, subdir, regex, needle, limit, source, dest_root, alias)  :3559
+# def order_search_results(results)  :3630
+# def format_search_result(index, result)  :3635
+# def format_search_result_plain(result)  :3662
+# def print_search_results(results)  :3674
+# def interactive_select_updates(candidates)  :3682
+# def parse_selection(selection, max_index)  :3718
+# def interactive_select_results(results)  :3754
+# def _join_values(values, sort)  :3780
+# def _srcinfo_values(srcinfo_content, key)  :3785
+# def srcinfo_info_fields(package, srcinfo_content, repo)  :3789
+#     def first(key)  :3796
+#     def join(values)  :3800
+# def print_info_fields(fields)  :3820
+# def _print_info_summary(package, description, deps)  :3826
+# def inspect_package(package, dest_root, refresh, target, source, sources, plain)  :3848
+# def fetch_package(package, dest_root, refresh, source, sources, verify, min_trust, submodules)  :3881
+# def _search_all_sources(alias, repo_url, regex, needle, limit, branch, subdir, dest_root)  :3907
+# def _install_search_picks(selected, dest_root, explicit_url, branch, subdir, refresh, noconfirm)  :3958
+# def build_parser()  :4006
+# def main(argv)  :4317
 #############
