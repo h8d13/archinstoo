@@ -290,18 +290,6 @@ class DeviceHandler:
 	def get_device(self, path: Path) -> BDevice | None:
 		return self._devices.get(path, None)
 
-	def get_unique_path_for_device(self, dev_path: Path) -> Path | None:
-		paths = list(Path('/dev/disk/by-id').glob('*'))
-		linked_targets = {p.resolve(): p for p in paths}
-		# match on the link name, the resolved keys are plain /dev/sdX
-		linked_wwn_targets = {
-			p.resolve(): p
-			for p in paths
-			if p.name.startswith(('wwn-', 'nvme-eui.'))
-		}
-
-		return linked_wwn_targets.get(dev_path) or linked_targets.get(dev_path)
-
 	def get_btrfs_info(
 		self,
 		dev_path: Path | str,

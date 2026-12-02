@@ -137,7 +137,7 @@ Move fast (even if it means breaking and fixing).
 
 ## Building sources
 
->[!NOTE]
+> [!NOTE]
 > For **DEV** top-level `PKGBUILD` has extra tools
 > like `archiso`, `qemu-*`, `pacman-contrib` and `nvchecker`.
 

@@ -2,7 +2,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import NotRequired, Self, TypedDict
 
-# writes the EFI boot entry, for every bootloader that does not manage its own
+# writes the EFI boot entry, for every bootloader that does not manage its own.
+# Run in the target, never from the host
 EFIBOOTMGR = 'efibootmgr'
 
 
