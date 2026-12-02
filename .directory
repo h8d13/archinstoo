@@ -1,7 +1,7 @@
 [Desktop Entry]
 Icon=folder-build
 # .
-# ├── architecture
+# ├── caeoma
 # ├── distros
 # │   └── assets
 # ├── installer
@@ -39,8 +39,7 @@ Icon=folder-build
 # │   └── tests
 # │       └── data
 # ├── isos
-# │   ├── assets
-# │   └── mkosi
+# │   └── assets
 # └── nvchecker
 # 
-# 42 directories
+# 41 directories
