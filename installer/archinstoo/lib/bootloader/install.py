@@ -426,7 +426,7 @@ class BootloaderInstaller:
 			'--unicode',
 		]
 		try:
-			SysCommand(cmd)
+			self._inst.arch_chroot(cmd)
 		except SysCallError as err:
 			warn(
 				'efibootmgr could not register systemd-boot, booting '
@@ -796,7 +796,7 @@ class BootloaderInstaller:
 				loader_path = rf'\EFI\arch-limine\{loader}'
 
 				try:
-					SysCommand(
+					self._inst.arch_chroot(
 						'efibootmgr'
 						' --create'
 						f' --disk {parent_dev_path}'
@@ -977,7 +977,7 @@ class BootloaderInstaller:
 			info(f'Creating EFI boot entry for {kernel}')
 			cmd = [arg.format(kernel=kernel) for arg in cmd_template]
 			try:
-				SysCommand(cmd)
+				self._inst.arch_chroot(cmd)
 			except SysCallError as err:
 				if not uki_enabled:
 					raise DiskError(

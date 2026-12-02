@@ -33,8 +33,8 @@ INSIDE = Path('/root/archinstoo')
 # the tarball ships Arch's keyring only, pacman needs the port's too
 PORT_KEY = ROOT / 'etc/pacman.d/boot-port.key'
 # python first: a lone python in the tarball may want a newer glibc than it
-# ships. efibootmgr: the NVRAM entries are written from here, the ISO has its own
-DEPENDS = ('python', *deps.BASE, *deps.DISK, 'efibootmgr')
+# ships
+DEPENDS = ('python', *deps.BASE, *deps.DISK)
 
 
 class Source(NamedTuple):
