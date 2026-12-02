@@ -1,5 +1,7 @@
 # API Reference
 
+## Intro
+
 How to extend, run, or edit the installer. Default flow:
 [guided.py](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/scripts/guided.py):
 `main()` -> `resolve_config` (menu/save/confirm, or `--silent`) ->

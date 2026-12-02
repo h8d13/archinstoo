@@ -1,5 +1,7 @@
 # Philosophy
 
+## Intro
+
 Why would someone want to code 12h a day something like this..?
 
 ¯\_(ツ)_/¯

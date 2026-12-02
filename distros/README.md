@@ -1,5 +1,7 @@
 # Other Linux
 
+## Intro
+
 Experimental ports `archinstoo` to run from **any Linux host** (not just Arch ISOs).
 
 ## Per distro host

@@ -1,5 +1,7 @@
 # Hybrid GFX
 
+## iGPU + dGPU
+
 Many laptops seem to have an integrated graphics card + dedicated.
 No preset covers both GPUs:
 pick `Custom` under `Graphics driver` and tick the packages of each,
@@ -15,6 +17,8 @@ A single-vendor preset leaves the other GPU unaccelerated.
 > More information is also available on this page: [Wiki PRIME](https://wiki.archlinux.org/title/PRIME).
 
 Presets and the `Custom` package list can be found in this [code path](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/lib/models/graphics.py)
+
+## Debug
 
 In order to check your dGPU is running fine: `nvidia-smi`
 
