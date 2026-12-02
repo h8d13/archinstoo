@@ -120,3 +120,16 @@ def disk_layouts() -> str:
 def get_parent_device_path(dev_path: Path) -> Path:
 	lsblk = get_lsblk_info(dev_path)
 	return Path(f'/dev/{lsblk.pkname}')
+
+
+def get_unique_path_for_device(dev_path: Path) -> Path | None:
+	paths = list(Path('/dev/disk/by-id').glob('*'))
+	linked_targets = {p.resolve(): p for p in paths}
+	# match on the link name, the resolved keys are plain /dev/sdX
+	linked_wwn_targets = {
+		p.resolve(): p
+		for p in paths
+		if p.name.startswith(('wwn-', 'nvme-eui.'))
+	}
+
+	return linked_wwn_targets.get(dev_path) or linked_targets.get(dev_path)

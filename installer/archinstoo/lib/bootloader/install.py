@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.chroot import chroot_prefix
 from archinstoo.lib.command import SysCommand
-from archinstoo.lib.disk.lsblk import get_lsblk_info, get_parent_device_path
+from archinstoo.lib.disk.lsblk import (
+	get_lsblk_info,
+	get_parent_device_path,
+	get_unique_path_for_device,
+)
 from archinstoo.lib.disk.lvm import lvm_pvseg_info
 from archinstoo.lib.exceptions import (
 	DiskError,
@@ -74,10 +78,11 @@ class BootloaderInstaller:
 		kernel_params: list[str],
 		zram_enabled: bool,
 	) -> None:
-		self._inst = installation
 		self.target = installation.target
 		self.kernels = installation.kernels
 		self.pacman = installation.pacman
+		self.arch_chroot = installation.arch_chroot
+		self.mkinitcpio = installation.mkinitcpio
 		self._disk_config = disk_config
 		self._enc = disk_encryption
 		# extra cmdline entries collected during the install (resume=), plus
@@ -220,7 +225,7 @@ class BootloaderInstaller:
 				)
 			seed_cmd.append('random-seed')
 			try:
-				self._inst.arch_chroot(seed_cmd)
+				self.arch_chroot(seed_cmd)
 			except SysCallError as err:
 				# non-fatal: stub falls back to firmware RNG,
 				# service reseeds on boot
@@ -426,7 +431,7 @@ class BootloaderInstaller:
 			'--unicode',
 		]
 		try:
-			self._inst.arch_chroot(cmd)
+			self.arch_chroot(cmd)
 		except SysCallError as err:
 			warn(
 				'efibootmgr could not register systemd-boot, booting '
@@ -472,7 +477,7 @@ class BootloaderInstaller:
 			argv = ' '.join(
 				('bootctl', variables, *bootctl_options, 'install')
 			)
-			self._inst.arch_chroot(argv, systemd_mode=True)
+			self.arch_chroot(argv, systemd_mode=True)
 
 		# removable keeps the NVRAM out of it: from an installed host the new
 		# entry (same title) replaces the host's own, first in BootOrder
@@ -699,7 +704,7 @@ class BootloaderInstaller:
 			grub_default.write_text(config)
 
 		try:
-			self._inst.arch_chroot(
+			self.arch_chroot(
 				'grub-mkconfig -o /boot/grub/grub.cfg',
 			)
 		except SysCallError as err:
@@ -796,7 +801,7 @@ class BootloaderInstaller:
 				loader_path = rf'\EFI\arch-limine\{loader}'
 
 				try:
-					self._inst.arch_chroot(
+					self.arch_chroot(
 						'efibootmgr'
 						' --create'
 						f' --disk {parent_dev_path}'
@@ -833,12 +838,7 @@ class BootloaderInstaller:
 				boot_partition.safe_dev_path
 			)
 
-			if (
-				unique_path
-				:= self._inst.device_handler.get_unique_path_for_device(
-					parent_dev_path
-				)
-			):
+			if unique_path := get_unique_path_for_device(parent_dev_path):
 				parent_dev_path = unique_path
 
 			try:
@@ -848,7 +848,7 @@ class BootloaderInstaller:
 				)
 
 				# `limine bios-install` deploys the stage 1 and 2 to the
-				self._inst.arch_chroot(
+				self.arch_chroot(
 					f'limine bios-install {parent_dev_path}',
 					peek_output=True,
 				)
@@ -977,7 +977,7 @@ class BootloaderInstaller:
 			info(f'Creating EFI boot entry for {kernel}')
 			cmd = [arg.format(kernel=kernel) for arg in cmd_template]
 			try:
-				self._inst.arch_chroot(cmd)
+				self.arch_chroot(cmd)
 			except SysCallError as err:
 				if not uki_enabled:
 					raise DiskError(
@@ -1029,7 +1029,7 @@ class BootloaderInstaller:
 		info(f'rEFInd EFI partition: {efi_partition.dev_path}')
 
 		try:
-			self._inst.arch_chroot('refind-install')
+			self.arch_chroot('refind-install')
 		except SysCallError as err:
 			raise DiskError(
 				'Could not install rEFInd to '
@@ -1204,5 +1204,5 @@ class BootloaderInstaller:
 		uki_dir.mkdir(parents=True, exist_ok=True)
 
 		# Build the UKIs
-		if not self._inst.mkinitcpio(['-P']):
+		if not self.mkinitcpio(['-P']):
 			error('Error generating initramfs (continuing anyway)')
