@@ -7,6 +7,83 @@ Historical changes/commits before I went rogue:
 > This means that its always labeled as "Alpha" and recommend latest.
 > Simply because of the true evolving state of Arch-based systems.
 
+## 0.1.18-3
+
+	- Boot and disk
+		- `efibootmgr` runs in the target, not on the host (#318):
+		  efistub, Limine and systemd-boot under
+		  `--script bootstrap` called the host's copy, so an H2T
+		  host without it stopped mid-install. It leaves the
+		  bootstrap deps
+		- efistub UKI entry targets the ESP (upstream #4887):
+		  with a separate `/boot`, efibootmgr got `/boot`'s disk
+		  and partition and firmware could not load it. Same for
+		  the removable-path copy; a non-FAT `/boot` is only
+		  refused without UKI
+		- spaces in paths (upstream #4880): a btrfs subvolume
+		  name is read whole and passed as one argument, fstab
+		  mountpoints and options are written with octal escapes
+	- Localization
+		- timezone fallback reads `zone.tab` before
+		  `zone1970.tab` (upstream #4883): the latter merges
+		  zones, so no Europe/Amsterdam, Europe/Oslo,
+		  Europe/Stockholm...
+	- Privilege escalation and AUR (#314)
+		- no elevated user with a password means no escalation
+		  setup: sudoers.d/doas.conf rules and the `PACMAN_AUTH`
+		  override were written for a tool never installed.
+		  wheel and `su` remain
+		- AUR builds go through `su` where sudo and doas are not
+		  set up: the temporary rule went to `/etc/sudoers.d`,
+		  the sudo package's, and the install died there. run0
+		  skips the build with a warning
+	- Profiles and graphics (#314)
+		- a config's `custom_settings` add to the profile's
+		  defaults instead of replacing them: dms and noctalia
+		  raised `KeyError` halfway through the install
+		- a profile listed under itself is skipped, it recursed
+		  after pacstrap; null `details` or `custom_settings`
+		  read as an empty section
+		- hand-typed dkms names in a custom driver list are
+		  dropped, they were strapped on a stock kernel
+	- Config format
+		- privilege escalation `None` is saved as `none`: the
+		  null was dropped and read back as the sudo default. An
+		  absent key is still sudo
+	- Scripts
+		- `count` lists what the install straps (#314): profiles
+		  go through the installer's own parser, nulls read as
+		  unset keys, and kernels, firmware (VM default),
+		  privilege escalation, greeter, snapshots and deleted
+		  partitions follow the install's rules
+		- `schema` (#315): `mdadm` gets its section, it was in
+		  none and `count` could not see it
+	- ISOs, CI and tooling
+		- shebangs match what each script needs (#317): runners
+		  go through `env sh` instead of a hardcoded `bash`,
+		  `$EUID` becomes `id -u`
+		- `NVGEN` parses two enums only (kernels, vendor
+		  firmware), the rest comes from `schema.toml` (#315)
+		- renovate (ruff 0.17.6, import-linter 2.17,
+		  mkdocs-material 9.8.2)
+	- Code moves (#313, #314, #316), no behaviour change intended
+		- package sets, profile enums, `ProfileSerialization`,
+		  `LsblkOutput`, `FreeSpace` and `CpuVendor` move to
+		  `models/`, which take host facts as arguments instead
+		  of probing `SysInfo`
+		- one `CATEGORIES` table serves install and schema,
+		  yes/no categories share `_select_enabled`, monitor and
+		  security packages come from the enum value
+		- `Arch` enum behind `SysInfo.is_x86_64()` /
+		  `is_aarch64()`; fstab, crypttab, doas.conf, sudoers.d
+		  and the pacman hooks dir are each named once
+		- `BootloaderInstaller` takes `arch_chroot` and
+		  `mkinitcpio` in `__init__` (#318), a subvolume name is
+		  a `Path` only
+	- Docs: page titles match the mkdocs nav, untitled intros and
+	  bodies get a section title; SCHEMA states the installer
+	  never reads `schema.toml`
+
 ## 0.1.18-2
 
 	- Failed strap (#302): known causes (keyring, corrupted package,
