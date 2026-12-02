@@ -1,4 +1,4 @@
-# Walkthrough
+# Config schema
 
 ## Menu items
 

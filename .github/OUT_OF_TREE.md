@@ -1,4 +1,4 @@
-# AUR support
+# AUR / out-of-tree
 
 ## grimoire
 

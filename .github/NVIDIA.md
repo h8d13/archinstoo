@@ -1,4 +1,4 @@
-# Nvidia stuff
+# nVIDIA new / old
 
 ## Older cards
 

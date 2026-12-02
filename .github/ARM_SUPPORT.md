@@ -1,6 +1,6 @@
-# Arch Linux on `aarch64`
+# ARM / aarch64 ports
 
-Status: unofficial. Packages come from [Arch Linux Ports](https://ports.archlinux.page/aarch64/),
+Status: unofficial. Packages come from [Arch Linux Ports](https://ports.archlinux.page/aarch64/).
 
 ## ISO
 

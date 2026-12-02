@@ -1,9 +1,8 @@
-# partstoob
+# Other Linux
 
 Experimental ports `archinstoo` to run from **any Linux host** (not just Arch ISOs).
 
-
-## Per distro host:
+## Per distro host
 
 > Mostly tested from smallest **server type ISOs/cloud images**
 > (see `./RUN --script dev.vm cloud fed|deb`).
@@ -19,7 +18,7 @@ Can be found below:
 | <img src="https://github.com/h8d13/archinstoo/blob/master/distros/assets/alp_bw.svg?raw=1" width="32" alt="Alpine"> | Alpine | [V](https://pkgs.alpinelinux.org/package/edge/community/x86_64/arch-install-scripts) | [V](https://pkgs.alpinelinux.org/package/edge/community/x86_64/pacman) | [ALP](https://github.com/h8d13/archinstoo/tree/master/distros/ALP) | V |
 | <img src="https://github.com/h8d13/archinstoo/blob/master/distros/assets/fed_bw.svg?raw=1" width="32" alt="Fedora"> | Fedora | [V](https://packages.fedoraproject.org/pkgs/arch-install-scripts/arch-install-scripts/) | [V](https://packages.fedoraproject.org/pkgs/pacman/pacman/) | [FED](https://github.com/h8d13/archinstoo/tree/master/distros/FED) | V |
 
-## Any host:
+## Any host
 
 Instead of host packages, [`--script bootstrap`](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/scripts/bootstrap.py)
 runs archinstoo inside the [Arch bootstrap tarball](https://wiki.archlinux.org/title/Install_Arch_Linux_from_existing_Linux#Creating_a_chroot):

@@ -1,4 +1,4 @@
-# Headless options
+# Headless / servers
 
 ## Intro
 

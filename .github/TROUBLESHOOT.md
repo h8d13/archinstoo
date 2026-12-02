@@ -2,7 +2,7 @@
 
 ## Known issues
 
-### **Issues with dependencies**
+### Issues with dependencies
 
 Arch's [ISO](https://archlinux.org/download/) is built 1st of each month.
 > Using the **latest version** is often safer bet.
@@ -20,7 +20,7 @@ Update:
 
 For the lazy ones: `./DEV -h2t` or with optionals `./DEV -h2t -o`
 
-### **Issues with signatures/keyring**
+### Issues with signatures/keyring
 
 > Check system BIOS clock / timezone
 ```shell
@@ -34,5 +34,3 @@ Then run `archinstoo` [Back to Step 3](https://github.com/h8d13/archinstoo?tab=r
 
 https://github.com/archlinux/archinstall/issues/4018
 https://github.com/archlinux/archinstall/issues/2213
-
----

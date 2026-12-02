@@ -1,4 +1,4 @@
-# Changelog
+# What's new
 
 Historical changes/commits before I went rogue:
 [upstream](https://github.com/archlinux/archinstall/commits/master/?author=h8d13)

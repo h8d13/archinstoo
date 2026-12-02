@@ -1,4 +1,4 @@
-# Logs and config
+# JSON file / logs
 
 For bug reports, share `install.log`. `Logger path:` at startup prints its
 exact location.

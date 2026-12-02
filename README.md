@@ -24,7 +24,7 @@ Can also check available ones:
 
 `localectl list-keymaps` otherwise defaults to `us`.
 
-### **1. Get internet access**
+### 1. Get internet access
 > [!NOTE]
 > Ethernet cable is plug and play. *You can then skip wifi setup below*
 
@@ -44,7 +44,7 @@ $ nmcli dev wifi connect "SSID" -a
 # alternative
 ```
 
-### **2. Prep**
+### 2. Prep
 
 *If on the ISO instead of a live system*
 ```shell
@@ -57,13 +57,13 @@ pacman -Syy git python
 > Optionally, if you need space in the temporary environment, simply:
 > `mount -o remount,size=1G /run/archiso/cowspace`
 
-### **3. Get the source code**
+### 3. Get the source code
 
 ```shell
 git clone https://github.com/h8d13/archinstoo
 ```
 
-### **4. Run the code**
+### 4. Run the code
 
 ```shell
 cd archinstoo/installer
@@ -71,7 +71,7 @@ python -m archinstoo [args] # try -h or --help
 # some options are behind --advanced
 ```
 
-### **5. Enjoy your new system(s)**
+### 5. Enjoy your new system(s)
 
 <img width="1278" height="800" alt="Screenshot_20260608_165700" src="https://github.com/user-attachments/assets/3ac69a5c-31f6-4132-93e5-26bc0555768d" />
 

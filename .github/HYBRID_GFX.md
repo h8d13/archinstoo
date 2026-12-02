@@ -1,4 +1,4 @@
-# Hybrid Graphics - iGPU + dGPU
+# Hybrid GFX
 
 Many laptops seem to have an integrated graphics card + dedicated.
 No preset covers both GPUs:

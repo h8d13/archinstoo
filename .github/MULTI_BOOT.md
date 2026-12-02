@@ -1,4 +1,4 @@
-# Multi Operating Systems
+# Multi-boot
 
 ## With GRUB
 

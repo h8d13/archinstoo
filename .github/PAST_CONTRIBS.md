@@ -1,4 +1,4 @@
-# Historical changes
+# Past work
 
 ## Fork's origin
 
@@ -55,7 +55,7 @@ Fixed within weeks.
 
 Reported [here](https://github.com/AvengeMedia/DankMaterialShell/issues/2851)
 
-## Pending upstream fixes:
+## Pending upstream fixes
 
 - Modify existing `base-devel` pkg for `doas` or alternatives (`sudo` optional)
 
@@ -226,7 +226,7 @@ Per the [wiki](https://wiki.archlinux.org/title/Hardware_video_acceleration#Inte
 You can see all work upstream [here](https://github.com/archlinux/archinstall/commits/master/?author=h8d13),
 and on gitlab where the more "serious" reports go.
 
-----
+---
 
 ## Building in the open
 
@@ -237,7 +237,7 @@ Here is what I've learned by building in the open.
 
 So how do we bridge this gap?
 
-###  **Devtools**
+### Devtools
 
 In this category I see two main things:
 
@@ -250,7 +250,7 @@ Two: amazing tools that are under-exploited
 should be made clearer to likely future contributors,
 especially local hooks such as `shellcheck`, `ruff`, etc.
 
-### **Systematic testing**
+### Systematic testing
 
 When a patch is released, or when edge occurrences need to be covered,
 testing has to be done in real-world conditions and from scratch.
@@ -261,7 +261,7 @@ It doesn't even account for two more factors:
 one, you need to understand and dig into the docs of the underlying issue(s) or related;
 two, you might need to test related changes several times over a matrix.
 
-### **Open**
+### Open
 
 From a philosophical standpoint this means _anyone_ can get involved,
 but moreover means they should be given the necessary information to do so.

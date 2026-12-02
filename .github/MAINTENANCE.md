@@ -1,4 +1,4 @@
-## Maintaining your system
+# Maintenance
 
 I am stuck stepbro:
 ```shell
@@ -44,7 +44,7 @@ sudo pacman -Syyu
 # -Sy / -Syy alone are the partial upgrade trap, see below
 ```
 
-### Partial upgrades
+## Partial upgrades
 
 Arch is rolling: every package is built against the current libs.
 Syncing the db (`-Sy`) then installing anything without also upgrading (`-u`)
@@ -67,7 +67,7 @@ Same applies to `-Syy` (only forces the db re-download), `-Syuw` and `IgnorePkg`
 > To peek at pending updates without touching the db,
 > use `checkupdates` (`pacman-contrib`): it syncs into a temp copy.
 
-### Kernel upgrades
+## Kernel upgrades
 
 The kernel package owns `/usr/lib/modules/<version>/`.
 Upgrading swaps that dir for the new version,

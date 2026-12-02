@@ -1,4 +1,4 @@
-# Caeoma
+# Caeoma images
 
 An image-based Arch system [Caeoma](https://github.com/h8d13/caeoma)
 (submodule `caeoma/`).

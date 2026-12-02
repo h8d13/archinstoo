@@ -1,4 +1,4 @@
-# Dependency hell and minimalism
+# Pre-install tools
 
 ## Find out without installing
 

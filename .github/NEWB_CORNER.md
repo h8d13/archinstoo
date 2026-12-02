@@ -1,4 +1,4 @@
-# BAMBY to Arch
+# Newcomers
 
 ## Flashing the USB
 

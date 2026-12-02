@@ -1,4 +1,4 @@
-# Build your own ISOs
+# Build ISOs
 
 ## Intro
 

@@ -1,4 +1,4 @@
-# Contributing to archinstoo
+# Contributing
 
 ## The project
 
@@ -45,7 +45,7 @@ as this project aims to be a community based project for Arch Linux.
 If not for code, documentation changes, testing
 and digging up docs or command lines/ideas/discussions are also very welcome!
 
-### You can also help by testing or suggesting ideas:
+### You can also help by testing or suggesting ideas
 
 Many thanks to **@ShreshthTiwari, @dzamlo, @eososlinux**
 and some/many reddit/discord reporters too for the many indirect contribs.

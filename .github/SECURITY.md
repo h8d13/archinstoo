@@ -7,6 +7,7 @@
 Only the latest `master` is supported. Older tags receive no patches.
 
 ### Reporting a Vulnerability
+
 Please do not open a public issue. hadean-eon-dev@proton.me
 
 Or use GitHub's private vulnerability [reporting](https://github.com/h8d13/archinstoo/security/advisories/new).
@@ -92,6 +93,4 @@ And use them for encryption too. See this wiki [article](https://wiki.archlinux.
 
 Unlock LUKS disk devices using [`systemd-cryptenroll`](https://wiki.archlinux.org/title/Systemd-cryptenroll)
 is also available.
-
----
 
