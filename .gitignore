@@ -43,6 +43,7 @@ cmd_*
 user*.json
 
 CLAUDE.md
+.claude/
 .codegraph/
 .mypy_cache/
 .ruff_cache/
@@ -60,7 +61,6 @@ requirements.txt
 node_modules/
 uv.lock
 /site
-archinstall/
 partstoob/
 /upstream-issues/
 archinstall/
