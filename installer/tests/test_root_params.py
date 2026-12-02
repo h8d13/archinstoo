@@ -3,6 +3,7 @@
 # systemd-boot NVRAM entry names its ESP explicitly where bootctl cannot
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -59,19 +60,21 @@ def test_systemd_boot_entry_names_the_esp(
 	monkeypatch: pytest.MonkeyPatch, arch: str, bitness: int, loader: str
 ) -> None:
 	# the bootstrap root has no systemd mode: bootctl wrote a zeroed ESP GUID
-	# there, efibootmgr takes disk and partition explicitly
+	# there, efibootmgr takes disk and partition explicitly. The target's own:
+	# the host is not asked for one
 	calls: list[list[str]] = []
 	monkeypatch.setattr(SysInfo, 'arch', staticmethod(lambda: arch))
 	monkeypatch.setattr(SysInfo, 'bitness', staticmethod(lambda: bitness))
 	monkeypatch.setattr(
 		install, 'get_parent_device_path', lambda _path: Path('/dev/vda')
 	)
-	monkeypatch.setattr(install, 'SysCommand', calls.append)
+	inst = _installer()
+	inst._inst = Mock(arch_chroot=calls.append)
 	esp = _root('abcd-part')
 	esp.dev_path = Path('/dev/vda1')
 	esp.partn = 1
 
-	_installer()._register_systemd_boot(esp)
+	inst._register_systemd_boot(esp)
 
 	assert calls == [
 		[

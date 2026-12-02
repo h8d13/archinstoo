@@ -27,7 +27,7 @@ def test_deps_only_synced_when_missing(
 	# the root is reused across runs: a rerun with every dep in must not sync.
 	# Only what -T reports goes to -Syu, the tarball's own warn 'up to date'
 	calls = tmp_path / 'pacman.args'
-	missing = 'python\nefibootmgr' if synced else ''
+	missing = 'python\ngit' if synced else ''
 	_fake_bin(
 		tmp_path,
 		'pacman',
@@ -47,7 +47,7 @@ def test_deps_only_synced_when_missing(
 			'-Syu',
 			'--noconfirm',
 			'python',
-			'efibootmgr',
+			'git',
 		]
 
 
