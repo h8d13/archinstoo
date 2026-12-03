@@ -15,7 +15,7 @@ jobs:
             run:
                 working-directory: installer
         container:
-            image: archlinux/archlinux:latest@sha256:4006da67b1e8c79dae3229417f6e8a97395b79f518b14a70cf819abc4a2025e1
+            image: archlinux/archlinux:latest@sha256:b1a5bb079aa22623adcc1334dbf715c00dd32db4d3bec7ec4fdca73de8045ad6
             options: --privileged
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
