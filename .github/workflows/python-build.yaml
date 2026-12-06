@@ -15,7 +15,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     container:
-      image: archlinux/archlinux:latest@sha256:475d175c57eb5e37e22db201766164060a57bfe7d58a78fa25d7a0d005d1c737
+      image: archlinux/archlinux:latest@sha256:9041b3c1c1945692fdf55299ca4d06fc40207238c2a3247f58bb9192844125c8
       options: --privileged
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
