@@ -15,6 +15,12 @@ Different trackers, different review, different lifetimes.
 
 Issues tracker:
 
+- Missing `-` in `hwdetect`
+
+Reported [here](https://gitlab.archlinux.org/archlinux/packaging/packages/hwdetect/-/commit/772b300db7f70b513baa1e7178aaa2c8e666d9e2)
+
+Fixed same week [here](https://gitlab.archlinux.org/archlinux/packaging/packages/hwdetect/-/commit/040b9e6bd4d9a127031eca8a30916a0faa09238a)
+
 - Namcap "lots-of-docs"
 
 Reported [here](https://gitlab.archlinux.org/pacman/namcap/-/work_items/108)
