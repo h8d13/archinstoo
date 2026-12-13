@@ -283,8 +283,8 @@ who want control over their systems AND the latest.
 At the cost of sometimes having to be more careful:
 ie, manual interventions/following update prints. As seen on [NEWS](https://archlinux.org/news/)
 
-Countless times, but aside from that is pretty smooth sailing
-and the OS gets out of your way once you know what you are doing.
+Aside from that is pretty smooth sailing and the OS gets out of your way
+once you know what you are doing.
 
 	- If you are not looking to learn command lines and/or reading docs
 
