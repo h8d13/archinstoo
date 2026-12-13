@@ -27,6 +27,7 @@ _COMPOSITOR_CONFIG_DIRS = {
 	'hyprland': 'hypr',
 	'sway': 'sway',
 	'labwc': 'labwc',
+	'umbriel': 'umbriel',
 }
 
 
@@ -50,6 +51,9 @@ class NoctaliaProfile(WaylandProfile):
 		],
 		'sway': ['sway', 'xdg-desktop-portal-wlr', 'xorg-xwayland'],
 		'labwc': ['labwc', 'xdg-desktop-portal-wlr', 'xorg-xwayland'],
+		# umbriel-portals.conf falls back to gtk (FileChooser included);
+		# umbriel pulls xwayland and its own portal, not gtk
+		'umbriel': ['umbriel', 'xdg-desktop-portal-gtk'],
 	}
 
 	_default_greeter_non_seatd = GreeterType.Noctalia

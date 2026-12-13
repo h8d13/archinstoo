@@ -254,6 +254,7 @@ niri = ["niri", "xdg-desktop-portal-gnome", "gnome-keyring", "xorg-xwayland"]
 hyprland = ["hyprland", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk", "uwsm"]
 sway = ["sway", "xdg-desktop-portal-wlr", "xorg-xwayland"]
 labwc = ["labwc", "xdg-desktop-portal-wlr", "xorg-xwayland"]
+umbriel = ["umbriel", "xdg-desktop-portal-gtk"]
 
 [seat_access]
 seatd = ["seatd"]
