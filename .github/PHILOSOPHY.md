@@ -292,6 +292,8 @@ This is the last and key point, other distros might be easier/better fit for you
 if you do not wish to dive deeper into your system's inner workings.
 But if you are interested, my guess is that you will like it here.
 
+### Rolling release
+
 Rolling distros enable installers to become tools/artifacts rather than just projects.
 This means it doesn't have to be more features and more users,
 but simply adapting to its time, maintaining worthy code, choices,
