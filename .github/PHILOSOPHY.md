@@ -27,7 +27,8 @@ The entire advancement is the number of decisions it **hands back to you**.
 
 There is a true power in reproducible/modular automation as such,
 which surfaces problems in core logic or order of operations
-or even actual upstream fixes.
+or even actual [upstream fixes](https://github.com/h8d13/archinstoo/blob/master/.github/PAST_CONTRIBS.md).
+
 And the "manual" enjoyer, might even take taste to reading through some of the source:
 since they will find direct references to both the holy Wiki
 and reports from other users.
@@ -35,6 +36,7 @@ and reports from other users.
 A human doing a manual install just shrugs and retries,
 but a script hitting the same weird hang every run forces you to dig
 until you find the root cause.
+
 Because correct scripting is unforgiving, reproducible.
 It also doubles it's usefulness by being documentation as code.
 
@@ -45,6 +47,7 @@ It also doubles it's usefulness by being documentation as code.
 I'd like to extend this quote: private tinkering with, digging into,
 and understanding something is what enables "real work" in the first place.
 Every pass yields deeper meaning, and better implementations.
+
 Yet there's a beautiful irony here: however much I add to this doc,
 the **end result** is the only thing that predicates actual motivation.
 
@@ -72,6 +75,7 @@ should not be given priorities over modular architecture.
 
 A recurring pattern in the old codebase
 was hard-coded defaults masquerading as necessity.
+
 Desktop profiles bundled networking tools, editors, and utilities.
 Regardless of environment or intent.
 Over time, this created hidden dependencies and undocumented behavior.
@@ -99,7 +103,9 @@ Used to hardcode stuff like `nano htop vim wpa_supplicant ...`
 
 My goal is this, to keep reducing hard-coded "standard" to choices/logic options.
 Every thing here becomes a menu of it's own.
-The same is true with `base-devel` that used to be installed by default in archinstall.
+
+The same is true with `base-devel` that used to be installed by default in `archinstall`.
+
 But also pulled in `sudo` instead of giving liberty of choice there again.
 
 But for 5 years makepkg and similar major upstream projects support alternatives
@@ -121,12 +127,16 @@ and so should any code really.
 Anyways you start seeing the pattern...
 What is a 'standard' because it's actually needed,
 or what is a 'standard' because someone said it should be
-and left it in a file somewhere.
+and **left it in a file somewhere.**
 
 Then `doas`, `run0` and simply `su` can become first class citizens.
 (Or any other priv-esc binary really.)
 
-The same philosophy applies to dependencies.
+### Deps
+
+The same philosophy applies to dependencies (both of the installer and
+target system).
+
 By removing unnecessary Python libraries
 and reducing the dependency surface to what is actually required.
 Then `archinstoo` becomes lighter, clearer, and no less capable.
@@ -139,6 +149,7 @@ that only depends directly on `python-pyparted`.
 Up until recently, the official installer [used](https://github.com/archlinux/archinstall/commit/6c6c8d8000af4d395abe9c453b21bdd074b6c6bb)
 to also install x11 packages unconditionally.
 Following [issue/discussion](https://github.com/archlinux/archinstall/issues/4190).
+
 This illustrates the larger theme of why `archinstoo`.
 
 ### Withstanding to-dos
@@ -154,7 +165,8 @@ The first major refactor removed too much.
 This iteration is more deliberate,
 unapologetic about removing code
 that exists only to preserve behavior rather than correctness.
-But still removed considerable parts, often in favor of something else.
+
+But still removed considerable parts, often in favor of something else/choices.
 
 ### Code Quality
 
@@ -164,8 +176,9 @@ accepted as “how things work” rather than questioned.
 Reducing these assumptions improves code readability, logical flow,
 and long-term adaptability.
 
-This approach naturally opens the door to alternatives (and competing standards),
-different privilege models, and non-default environments.
+This approach naturally opens the door to alternatives (and competing standards)
+and non-default environments.
+
 Once the choice exists and works, using it becomes both empowering and satisfying.
 
 Linters and other tools to improve code programmatically.
@@ -182,6 +195,7 @@ and clearer boundaries between development and general usage:
 
 The master branch is intended to be a single source of truth
 that evolves alongside the ecosystem.
+
 It should not be constrained by deprecated configurations
 or stylistic nitpicks that slow meaningful progress.
 
@@ -189,13 +203,15 @@ or stylistic nitpicks that slow meaningful progress.
 
 Development branches are intentionally experimental,
 sometimes exploring ideas that may never land upstream.
+
 This freedom enables rapid iteration and early testing of new technologies
 without burdening stable users.
 
 In a fast-moving, deeply technical codebase,
 correctness and architecture must come first.
+
 And experimental features are fun to test:
-Bcachefs support when it was dropped by Mr. Torvalds, CachyOS kernel support, etc.
+`bcachefs` support when it was dropped by Mr. Torvalds, CachyOS kernel support, etc.
 
 Future to me IS simplifying/automating, and providing more tools,
 never settling for less.
@@ -204,8 +220,10 @@ never settling for less.
 
 The moment it became possible to directly fix issues instead of negotiating around them,
 the project became a long-term investment.
+
 And here `archinstoo` exists to uncover edge cases, support unconsidered configurations,
 and give users tools.
+
 This aiming to actually reflect how operating systems are used in the real world.
 
 ## Why
@@ -214,15 +232,19 @@ This aiming to actually reflect how operating systems are used in the real world
 
 I don't really think a fork is ever considered something welcome, or truly maintainable,
 but again it's the only way I can think of to have a "safe space".
+
 Both for my fixes or testing other's patches.
+
 Anyways this allows me to test a bit faster
 and modify more behaviors to shorten testing.
 
 `archinstoo` exists because fixing `archinstall`’s problems
 required more than incremental patches.
+
 Over time, architectural debt, backwards-compat constraints,
 and installer-first assumptions made certain classes of bugs, UX issues,
 and misconfigurations...
+
 Effectively become unfixable without breaking existing behavior
 or being annoyed at the slow progress.
 
@@ -234,6 +256,7 @@ could not meaningfully coexist with those constraints.
 The goal of `archinstoo` is to be explicit instead of permissive,
 minimal instead of defensive (and bloated!),
 and intentional instead of heuristic-driven.
+
 Nothing is installed “just in case,” configuration is derived from actual capabilities,
 and users are expected to mean the choices they make.
 
