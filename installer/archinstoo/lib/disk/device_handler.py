@@ -86,6 +86,18 @@ def host_mounts(lsblk_info: LsblkInfo) -> list[Path]:
 	return held
 
 
+def stacked_mounts(lsblk_info: LsblkInfo) -> list[Path]:
+	# mounted mappers/LVs above the disk's partitions, innermost first:
+	# umount on a partition never sees them, and a mounted LV keeps its VG
+	# from deactivating before the wipe
+	nodes: list[Path] = []
+	for child in lsblk_info.children:
+		nodes += stacked_mounts(child)
+		if child.type not in {'disk', 'part'} and child.mountpoints:
+			nodes.append(child.path)
+	return nodes
+
+
 def luks_child_mount(lsblk_info: LsblkInfo, base_mountpoint: Path) -> LsblkInfo | None:
 	# lsblk hangs fs and mountpoint on the dm-crypt child, the partition shows none
 	# https://github.com/archlinux/archinstall/issues/4182
@@ -858,6 +870,10 @@ class DeviceHandler:
 				f'{device_path} carries the running system '
 				f'({", ".join(map(str, held))}), refusing to unmount it'
 			)
+
+		for node in stacked_mounts(get_lsblk_info(device_path)):
+			debug(f'Unmounting stacked device: {node}')
+			umount(node, recursive=True)
 
 		debug(f'Unmounting all existing partitions: {device_path}')
 
