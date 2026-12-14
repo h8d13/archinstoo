@@ -12,12 +12,15 @@ from archinstoo.lib.models.device import LsblkInfo
 
 
 def _node(
-	name: str, mountpoints: list[str], children: list[dict[str, Any]] | None = None
+	name: str,
+	mountpoints: list[str],
+	children: list[dict[str, Any]] | None = None,
+	kind: str = 'part',
 ) -> dict[str, Any]:
 	return {
 		'name': name,
 		'path': f'/dev/{name}',
-		'type': 'part',
+		'type': kind,
 		'mountpoints': mountpoints,
 		'children': children or [],
 	}
@@ -49,3 +52,38 @@ def test_umount_all_existing_refuses_host_disk(monkeypatch: pytest.MonkeyPatch) 
 	handler = dh.DeviceHandler.__new__(dh.DeviceHandler)
 	with pytest.raises(DiskError, match='running system'):
 		handler.umount_all_existing(Path('/dev/vda'))
+
+
+# the old install's root mounted on /mnt from the ISO, LUKS on LVM: the LV
+# and the crypt above it are mounted, the partitions and the bare LV are not
+STACKED_DISK = _node(
+	'vda',
+	[],
+	[
+		_node('vda1', ['/mnt/boot']),
+		_node(
+			'vda2',
+			[],
+			[
+				_node(
+					'vg-root',
+					[],
+					[_node('old-root', ['/mnt'], kind='crypt')],
+					kind='lvm',
+				),
+				_node('vg-home', ['/mnt/home'], kind='lvm'),
+			],
+		),
+	],
+)
+
+
+def test_stacked_mounts_lists_mapper_mounts_only() -> None:
+	assert dh.stacked_mounts(LsblkInfo.from_dict(STACKED_DISK)) == [
+		Path('/dev/old-root'),
+		Path('/dev/vg-home'),
+	]
+
+
+def test_stacked_mounts_none_on_plain_partitions() -> None:
+	assert dh.stacked_mounts(LsblkInfo.from_dict(DATA_DISK)) == []
