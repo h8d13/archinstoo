@@ -494,28 +494,12 @@ class DeviceHandler:
 		cmd = f'vgchange -an {vg_name}'
 
 		debug(f'Deactivating VG: {cmd}')
+		# no dmsetup fallback by VG name: a host VG of the same name would
+		# lose its live LVs. partition() clears target mappers via sysfs
 		try:
 			SysCommand(cmd)
-		except SysCallError:
-			# Try force removing dm devices if vgchange fails
-			try:
-				result = SysCommand('dmsetup ls --target linear')
-				for line in result.decode().strip().split('\n'):
-					if line.startswith(f'{vg_name}-'):
-						dm_name = line.split()[0]
-						debug(
-							'Force removing dm '
-							f'device: {dm_name}'
-						)
-						SysCommand(
-							'dmsetup remove '
-							f'--force {dm_name}'
-						)
-			except SysCallError:
-				debug(
-					'Could not force-remove dm devices '
-					f'for VG {vg_name}'
-				)
+		except SysCallError as err:
+			debug(f'Could not deactivate VG {vg_name}: {err}')
 
 	def lvm_deactivate_vgs_on_device(self, device: BDevice) -> None:
 		# lvm2 is optional on an H2T host; without it no VG can be active
