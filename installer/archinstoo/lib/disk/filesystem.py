@@ -123,6 +123,12 @@ class FilesystemHandler:
 			)
 			return
 
+		if lvm_config := self._disk_config.lvm_config:
+			self._device_handler.lvm_check_vg_names(
+				(vg.name for vg in lvm_config.vol_groups),
+				(mod.device_path for mod in active_mods),
+			)
+
 		if show_countdown:
 			self._final_warning(active_mods)
 
