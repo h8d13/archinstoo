@@ -70,6 +70,17 @@ if TYPE_CHECKING:
 	from archinstoo.lib.models.users import Password
 
 
+def _pvs_report() -> str:
+	# lvm2 is optional on an H2T host; without it no VG can be active
+	if not which('pvs'):
+		debug('pvs not found, no LVM to look at')
+		return ''
+	try:
+		return SysCommand('pvs --noheadings -o vg_name,pv_name').decode()
+	except SysCallError:
+		return ''
+
+
 # mounts the running system cannot lose; wiping /home still deserves a
 # warning, not a refusal
 _HOST_MOUNTPOINTS = frozenset(
@@ -518,18 +529,10 @@ class DeviceHandler:
 			debug(f'Could not deactivate VG {vg_name}: {err}')
 
 	def lvm_deactivate_vgs_on_device(self, device: BDevice) -> None:
-		# lvm2 is optional on an H2T host; without it no VG can be active
-		if not which('pvs'):
-			debug('pvs not found, skipping LVM teardown')
-			return
-		try:
-			result = SysCommand('pvs --noheadings -o vg_name,pv_name')
-		except SysCallError:
+		if not (out := _pvs_report()):
 			return
 
-		for vg_name in self.vgs_on_device(
-			result.decode(), device.device_info.path
-		):
+		for vg_name in self.vgs_on_device(out, device.device_info.path):
 			debug(f'Found LVM VG {vg_name} on {device.device_info.path}')
 			self.lvm_vg_deactivate(vg_name)
 
@@ -591,12 +594,7 @@ class DeviceHandler:
 	def lvm_check_vg_names(
 		self, vg_names: Iterable[str], device_paths: Iterable[Path]
 	) -> None:
-		if not which('pvs'):
-			return
-		try:
-			out = SysCommand('pvs --noheadings -o vg_name,pv_name').decode()
-		except SysCallError:
-			return
+		out = _pvs_report()
 		if taken := sorted(set(vg_names) & self.foreign_vgs(out, device_paths)):
 			name = ', '.join(taken)
 			raise DiskError(
