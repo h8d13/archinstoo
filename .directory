@@ -12,7 +12,8 @@ Icon=folder-build
 # │   │   │   │       ├── hyprland
 # │   │   │   │       ├── labwc
 # │   │   │   │       ├── niri
-# │   │   │   │       └── sway
+# │   │   │   │       ├── sway
+# │   │   │   │       └── umbriel
 # │   │   │   └── servers
 # │   │   ├── lib
 # │   │   │   ├── applications
@@ -39,7 +40,8 @@ Icon=folder-build
 # │   └── tests
 # │       └── data
 # ├── isos
+# │   ├── a
 # │   └── assets
 # └── nvchecker
 # 
-# 41 directories
+# 43 directories
