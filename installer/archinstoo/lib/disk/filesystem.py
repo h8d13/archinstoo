@@ -123,6 +123,12 @@ class FilesystemHandler:
 			)
 			return
 
+		if lvm_config := self._disk_config.lvm_config:
+			self._device_handler.lvm_check_vg_names(
+				(vg.name for vg in lvm_config.vol_groups),
+				(mod.device_path for mod in active_mods),
+			)
+
 		if show_countdown:
 			self._final_warning(active_mods)
 
@@ -357,7 +363,7 @@ class FilesystemHandler:
 						f'Waiting for LVM volume {lv.name} '
 						f'(attempt {attempt})'
 					)
-					if lvm_vol_info(lv.name) is not None:
+					if lvm_vol_info(vg.name, lv.name) is not None:
 						break
 
 					time.sleep(1)

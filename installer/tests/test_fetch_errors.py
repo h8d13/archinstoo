@@ -59,7 +59,7 @@ def _lvs(monkeypatch: pytest.MonkeyPatch, lv: list[dict[str, str]]) -> list[floa
 def test_lvm_retries_empty_report(monkeypatch: pytest.MonkeyPatch) -> None:
 	sleeps = _lvs(monkeypatch, [])
 
-	assert lvm.lvm_vol_info('root') is None
+	assert lvm.lvm_vol_info('vg', 'root') is None
 	assert len(sleeps) == 99
 
 
@@ -70,5 +70,5 @@ def test_lvm_malformed_report_not_retried(monkeypatch: pytest.MonkeyPatch) -> No
 	)
 
 	with pytest.raises(ValueError, match='invalid literal'):
-		lvm.lvm_vol_info('root')
+		lvm.lvm_vol_info('vg', 'root')
 	assert not sleeps

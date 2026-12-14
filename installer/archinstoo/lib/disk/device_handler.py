@@ -494,28 +494,12 @@ class DeviceHandler:
 		cmd = f'vgchange -an {vg_name}'
 
 		debug(f'Deactivating VG: {cmd}')
+		# no dmsetup fallback by VG name: a host VG of the same name would
+		# lose its live LVs. partition() clears target mappers via sysfs
 		try:
 			SysCommand(cmd)
-		except SysCallError:
-			# Try force removing dm devices if vgchange fails
-			try:
-				result = SysCommand('dmsetup ls --target linear')
-				for line in result.decode().strip().split('\n'):
-					if line.startswith(f'{vg_name}-'):
-						dm_name = line.split()[0]
-						debug(
-							'Force removing dm '
-							f'device: {dm_name}'
-						)
-						SysCommand(
-							'dmsetup remove '
-							f'--force {dm_name}'
-						)
-			except SysCallError:
-				debug(
-					'Could not force-remove dm devices '
-					f'for VG {vg_name}'
-				)
+		except SysCallError as err:
+			debug(f'Could not deactivate VG {vg_name}: {err}')
 
 	def lvm_deactivate_vgs_on_device(self, device: BDevice) -> None:
 		# lvm2 is optional on an H2T host; without it no VG can be active
@@ -534,9 +518,9 @@ class DeviceHandler:
 			self.lvm_vg_deactivate(vg_name)
 
 	@classmethod
-	def vgs_on_device(
-		cls, pvs_out: str, device_path: Path, sysfs: Path = Path('/sys/block')
-	) -> list[str]:
+	def pvs_on_device(
+		cls, device_path: Path, sysfs: Path = Path('/sys/block')
+	) -> set[str]:
 		# a PV on the disk is one of its partitions, or a mapper stacked on
 		# one (LVM on LUKS). sysfs, not partition_infos: that one is stale
 		# once a new table is committed
@@ -547,6 +531,13 @@ class DeviceHandler:
 			f'/dev/mapper/{name}'
 			for name in cls.dm_names_on_device(device_path, sysfs)
 		}
+		return on_disk
+
+	@classmethod
+	def vgs_on_device(
+		cls, pvs_out: str, device_path: Path, sysfs: Path = Path('/sys/block')
+	) -> list[str]:
+		on_disk = cls.pvs_on_device(device_path, sysfs)
 		vgs: list[str] = []
 		for line in pvs_out.splitlines():
 			match line.split():
@@ -554,6 +545,40 @@ class DeviceHandler:
 					if vg_name not in vgs:
 						vgs.append(vg_name)
 		return vgs
+
+	@classmethod
+	def foreign_vgs(
+		cls,
+		pvs_out: str,
+		device_paths: Iterable[Path],
+		sysfs: Path = Path('/sys/block'),
+	) -> set[str]:
+		# VGs with a PV off the target disks: the host's own, or another
+		# disk's. Reusing such a name makes every by-name lvm call ambiguous
+		on_targets: set[str] = set()
+		for path in device_paths:
+			on_targets |= cls.pvs_on_device(path, sysfs)
+		vgs: set[str] = set()
+		for line in pvs_out.splitlines():
+			match line.split():
+				case [vg_name, pv_path] if pv_path not in on_targets:
+					vgs.add(vg_name)
+		return vgs
+
+	def lvm_check_vg_names(
+		self, vg_names: Iterable[str], device_paths: Iterable[Path]
+	) -> None:
+		if not which('pvs'):
+			return
+		try:
+			out = SysCommand('pvs --noheadings -o vg_name,pv_name').decode()
+		except SysCallError:
+			return
+		if taken := sorted(set(vg_names) & self.foreign_vgs(out, device_paths)):
+			raise DiskError(
+				f'LVM volume group name(s) already in use outside the '
+				f'target disk(s): {", ".join(taken)}. Pick another name'
+			)
 
 	def lvm_vol_reduce(self, vol_path: Path, amount: Size) -> None:
 		val = amount.format_size(Unit.B, include_unit=False)
