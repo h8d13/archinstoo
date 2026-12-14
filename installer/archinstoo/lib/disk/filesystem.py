@@ -366,17 +366,12 @@ class FilesystemHandler:
 				)
 				self._device_handler.lvm_vol_create(vg.name, lv, offset)
 
-				attempt = 0
-				while True:
-					attempt += 1
-					debug(
-						f'Waiting for LVM volume {lv.name} '
-						f'(attempt {attempt})'
+				# lvm_vol_info retries on its own; None means it gave up
+				if lvm_vol_info(vg.name, lv.name) is None:
+					lv_path = f'{vg.name}/{lv.name}'
+					raise ValueError(
+						f'Unable to fetch LV info: {lv_path}'
 					)
-					if lvm_vol_info(vg.name, lv.name) is not None:
-						break
-
-					time.sleep(1)
 
 			self._lvm_vol_handle_e2scrub(vg)
 
