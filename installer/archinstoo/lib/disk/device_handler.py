@@ -575,9 +575,10 @@ class DeviceHandler:
 		except SysCallError:
 			return
 		if taken := sorted(set(vg_names) & self.foreign_vgs(out, device_paths)):
+			name = ', '.join(taken)
 			raise DiskError(
-				f'LVM volume group name(s) already in use outside the '
-				f'target disk(s): {", ".join(taken)}. Pick another name'
+				f'LVM volume group {name} is already in use outside '
+				'the target disk, pick another name'
 			)
 
 	def lvm_vol_reduce(self, vol_path: Path, amount: Size) -> None:
