@@ -87,3 +87,18 @@ def test_vgs_leave_host_alone(tmp_path: Path) -> None:
 	sysfs = _fake_sysfs(tmp_path)
 	assert DeviceHandler.vgs_on_device(_PVS, Path('/dev/sdb'), sysfs) == ['hostvg']
 	assert DeviceHandler.vgs_on_device(_PVS, Path('/dev/sdc'), sysfs) == []
+
+
+def test_foreign_vgs_are_off_target(tmp_path: Path) -> None:
+	sysfs = _fake_sysfs(tmp_path)
+	assert DeviceHandler.foreign_vgs(_PVS, [Path('/dev/vda')], sysfs) == {
+		'hostvg',
+		'othervg',
+	}
+
+
+def test_no_foreign_vgs_when_all_disks_targeted(tmp_path: Path) -> None:
+	sysfs = _fake_sysfs(tmp_path)
+	disks = [Path('/dev/vda'), Path('/dev/sdb'), Path('/dev/vdaa')]
+	(sysfs / 'vdaa' / 'vdaa1').mkdir(parents=True)
+	assert DeviceHandler.foreign_vgs(_PVS, disks, sysfs) == set()
