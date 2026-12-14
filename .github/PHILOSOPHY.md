@@ -63,7 +63,7 @@ might actually be exactly what another person needs.
 Idea was that with less complexity,
 we can build more stable experience and possible paths.
 
-This is a powerful idea because it would allow for standards to
+This is a powerful idea because it would allow for different standards to
 **compete in better environment**.
 
 Providing choice should always be a priority, this makes for why, arch is arch.
