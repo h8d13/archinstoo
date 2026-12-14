@@ -1217,13 +1217,14 @@ class DeviceHandler:
 		# auto-discovery tools don't recognize anything here.
 		info(f'Wiping partitions and metadata: {block_device.device_info.path}')
 
+		# VGs first: pvs finds them by the PV label wipefs erases, and an
+		# active LV left behind ends up under dmsetup --force
+		self.lvm_deactivate_vgs_on_device(block_device)
+
 		# Wipe filesystem signatures first to prevent auto-discovery tools from
 		# recognizing stale FS types during teardown (e.g. btrfs mount attempts)
 		for partition in block_device.partition_infos:
 			self.wipefs(partition.path)
-
-		# Now tear down anything that's still active
-		self.lvm_deactivate_vgs_on_device(block_device)
 
 		for partition in block_device.partition_infos:
 			luks = Luks2(partition.path)
