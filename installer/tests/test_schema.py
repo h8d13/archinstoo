@@ -8,10 +8,10 @@
 
 import ast
 import importlib.machinery
-import importlib.util
 import re
 import tomllib
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, get_type_hints
 from unittest.mock import MagicMock
 
@@ -48,7 +48,6 @@ from archinstoo.scripts import _resolve
 
 if TYPE_CHECKING:
 	from enum import Enum
-	from types import ModuleType
 
 
 def test_committed_schema_is_current() -> None:
@@ -729,11 +728,11 @@ def _load_nvgen() -> ModuleType:
 	if not path.is_file():
 		pytest.skip('nvchecker/NVGEN not present')
 
-	loader = importlib.machinery.SourceFileLoader('nvgen', str(path))
-	spec = importlib.util.spec_from_loader('nvgen', loader)
-	assert spec is not None
-	module = importlib.util.module_from_spec(spec)
-	loader.exec_module(module)
+	# no spec: typeshed types its loader as LoaderProtocol, which
+	# SourceFileLoader does not match. NVGEN finds its files from __file__
+	module = ModuleType('nvgen')
+	module.__file__ = str(path)
+	importlib.machinery.SourceFileLoader('nvgen', str(path)).exec_module(module)
 	return module
 
 
