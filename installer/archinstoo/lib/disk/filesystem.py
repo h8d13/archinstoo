@@ -129,6 +129,16 @@ class FilesystemHandler:
 				(mod.device_path for mod in active_mods),
 			)
 
+		if self._enc_config:
+			self._device_handler.luks_check_mapper_names(
+				(
+					name
+					for part in self._enc_config.partitions
+					if (name := part.mapper_name)
+				),
+				(mod.device_path for mod in active_mods),
+			)
+
 		if show_countdown:
 			self._final_warning(active_mods)
 

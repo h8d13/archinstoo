@@ -580,6 +580,32 @@ class DeviceHandler:
 				f'target disk(s): {", ".join(taken)}. Pick another name'
 			)
 
+	@classmethod
+	def foreign_mappers(
+		cls, device_paths: Iterable[Path], sysfs: Path = Path('/sys/block')
+	) -> set[str]:
+		# open mappers not stacked on the target disks: the host's own
+		on_targets: set[str] = set()
+		for path in device_paths:
+			on_targets |= set(cls.dm_names_on_device(path, sysfs))
+		names = {
+			(dm / 'dm' / 'name').read_text().strip()
+			for dm in sysfs.glob('dm-*')
+		}
+		return names - on_targets
+
+	def luks_check_mapper_names(
+		self, names: Iterable[str], device_paths: Iterable[Path]
+	) -> None:
+		# a LUKS root opens as `root`: on H2T from a host whose own root
+		# mapper has that name, cryptsetup open fails only after the wipe
+		if taken := sorted(set(names) & self.foreign_mappers(device_paths)):
+			name = ', '.join(taken)
+			raise DiskError(
+				f'LUKS mapper {name} is already open outside '
+				'the target disk'
+			)
+
 	def lvm_vol_reduce(self, vol_path: Path, amount: Size) -> None:
 		val = amount.format_size(Unit.B, include_unit=False)
 		cmd = f'lvreduce -L -{val}B {vol_path}'
