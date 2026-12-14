@@ -102,3 +102,12 @@ def test_no_foreign_vgs_when_all_disks_targeted(tmp_path: Path) -> None:
 	disks = [Path('/dev/vda'), Path('/dev/sdb'), Path('/dev/vdaa')]
 	(sysfs / 'vdaa' / 'vdaa1').mkdir(parents=True)
 	assert DeviceHandler.foreign_vgs(_PVS, disks, sysfs) == set()
+
+
+def test_foreign_mappers_skip_the_targets(tmp_path: Path) -> None:
+	sysfs = _fake_sysfs(tmp_path)
+	assert DeviceHandler.foreign_mappers([Path('/dev/vda')], sysfs) == {
+		'cryptroot',
+		'loopmap',
+		'sda-whole',
+	}
