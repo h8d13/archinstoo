@@ -117,6 +117,10 @@ def _normalize_lsblk_fstype(lsblk_info: LsblkInfo) -> str:
 	return raw
 
 
+def _dm_name(dm: Path) -> str:
+	return (dm / 'dm' / 'name').read_text().strip()
+
+
 class DeviceHandler:
 	_TMP_BTRFS_MOUNT = Path('/mnt/arch_btrfs')
 
@@ -518,12 +522,12 @@ class DeviceHandler:
 			self.lvm_vg_deactivate(vg_name)
 
 	@classmethod
-	def pvs_on_device(
+	def paths_on_device(
 		cls, device_path: Path, sysfs: Path = Path('/sys/block')
 	) -> set[str]:
-		# a PV on the disk is one of its partitions, or a mapper stacked on
-		# one (LVM on LUKS). sysfs, not partition_infos: that one is stale
-		# once a new table is committed
+		# the disk, its partitions and the mappers stacked on them (a PV can
+		# be any of these: LVM on LUKS). sysfs, not partition_infos: that
+		# one is stale once a new table is committed
 		disk = sysfs / device_path.name
 		on_disk = {f'/dev/{device_path.name}'}
 		on_disk |= {f'/dev/{p.name}' for p in disk.glob(f'{device_path.name}*')}
@@ -537,7 +541,7 @@ class DeviceHandler:
 	def vgs_on_device(
 		cls, pvs_out: str, device_path: Path, sysfs: Path = Path('/sys/block')
 	) -> list[str]:
-		on_disk = cls.pvs_on_device(device_path, sysfs)
+		on_disk = cls.paths_on_device(device_path, sysfs)
 		vgs: list[str] = []
 		for line in pvs_out.splitlines():
 			match line.split():
@@ -545,6 +549,15 @@ class DeviceHandler:
 					if vg_name not in vgs:
 						vgs.append(vg_name)
 		return vgs
+
+	@classmethod
+	def paths_on_targets(
+		cls, device_paths: Iterable[Path], sysfs: Path = Path('/sys/block')
+	) -> set[str]:
+		on_targets: set[str] = set()
+		for path in device_paths:
+			on_targets |= cls.paths_on_device(path, sysfs)
+		return on_targets
 
 	@classmethod
 	def foreign_vgs(
@@ -555,9 +568,7 @@ class DeviceHandler:
 	) -> set[str]:
 		# VGs with a PV off the target disks: the host's own, or another
 		# disk's. Reusing such a name makes every by-name lvm call ambiguous
-		on_targets: set[str] = set()
-		for path in device_paths:
-			on_targets |= cls.pvs_on_device(path, sysfs)
+		on_targets = cls.paths_on_targets(device_paths, sysfs)
 		vgs: set[str] = set()
 		for line in pvs_out.splitlines():
 			match line.split():
@@ -584,15 +595,12 @@ class DeviceHandler:
 	def foreign_mappers(
 		cls, device_paths: Iterable[Path], sysfs: Path = Path('/sys/block')
 	) -> set[str]:
-		# open mappers not stacked on the target disks: the host's own
-		on_targets: set[str] = set()
-		for path in device_paths:
-			on_targets |= set(cls.dm_names_on_device(path, sysfs))
-		names = {
-			(dm / 'dm' / 'name').read_text().strip()
+		on_targets = cls.paths_on_targets(device_paths, sysfs)
+		return {
+			name
 			for dm in sysfs.glob('dm-*')
+			if f'/dev/mapper/{(name := _dm_name(dm))}' not in on_targets
 		}
-		return names - on_targets
 
 	def luks_check_mapper_names(
 		self, names: Iterable[str], device_paths: Iterable[Path]
@@ -1207,9 +1215,7 @@ class DeviceHandler:
 		for dm in sysfs.glob('dm-*'):
 			hops = hops_to_disk(dm.name, 0)
 			if hops is not None:
-				chained.append(
-					(hops, (dm / 'dm' / 'name').read_text().strip())
-				)
+				chained.append((hops, _dm_name(dm)))
 
 		# deepest first: a mapper stacked on another must go before its base
 		return [name for _, name in sorted(chained, reverse=True)]
