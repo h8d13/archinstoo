@@ -357,7 +357,7 @@ class FilesystemHandler:
 						f'Waiting for LVM volume {lv.name} '
 						f'(attempt {attempt})'
 					)
-					if lvm_vol_info(lv.name) is not None:
+					if lvm_vol_info(vg.name, lv.name) is not None:
 						break
 
 					time.sleep(1)
