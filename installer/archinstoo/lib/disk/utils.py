@@ -7,6 +7,16 @@ from archinstoo.lib.exceptions import DiskError, SysCallError
 from archinstoo.lib.output import debug, info
 
 
+def is_mounted(path: Path) -> bool:
+	# mountinfo, not Path.is_mount(): that compares st_dev with the parent,
+	# and every btrfs subvolume or the root's self-bind can fool it
+	try:
+		SysCommand(['mountpoint', '-q', str(path)])
+	except SysCallError:
+		return False
+	return True
+
+
 def mount(
 	dev_path: Path | str,
 	target_mountpoint: Path,

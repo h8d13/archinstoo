@@ -144,7 +144,7 @@ def perform_installation(
 		# /etc/grub.d/41_snapshots-btrfs, and grub-mkconfig only runs once, so
 		# the snapshots submenu is in grub.cfg from the first boot (and in every
 		# rolled-back grub.cfg)
-		if disk_config.has_default_btrfs_vols():
+		if disk_config.offers_snapshots():
 			btrfs_options = disk_config.btrfs_options
 			snapshot_config = (
 				btrfs_options.snapshot_config if btrfs_options else None

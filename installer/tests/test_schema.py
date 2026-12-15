@@ -520,9 +520,12 @@ def test_resolve_lists_snapshots_on_a_default_btrfs_layout_only(
 	installed: bool,
 	lvm: bool,
 ) -> None:
-	# guided asks has_default_btrfs_vols() first, on partitions and LVM
-	# volumes alike; count took any snapshot_config
-	disk: Any = {'btrfs_options': {'snapshot_config': {'type': 'snapper'}}}
+	# guided asks offers_snapshots() first, on partitions and LVM volumes
+	# alike; count took any snapshot_config
+	disk: Any = {
+		'config_type': 'default-layout',
+		'btrfs_options': {'snapshot_config': {'type': 'snapper'}},
+	}
 	if lvm:
 		disk['lvm_config'] = {'vol_groups': [{'volumes': [vol]}]}
 	else:
@@ -532,6 +535,31 @@ def test_resolve_lists_snapshots_on_a_default_btrfs_layout_only(
 	pkgs = _resolve.collect(raw)
 	assert ('snapper' in pkgs) == installed
 	assert ('grub-btrfs' in pkgs) == installed
+
+
+@pytest.mark.parametrize('config_type', ['manual-partitioning', None])
+def test_resolve_lists_no_snapshots_off_the_default_layout(
+	config_type: str | None,
+) -> None:
+	# @ at / on a manual layout is still not the default one
+	disk: Any = {
+		'config_type': config_type,
+		'btrfs_options': {'snapshot_config': {'type': 'snapper'}},
+		'device_modifications': [
+			{
+				'partitions': [
+					{
+						'status': 'create',
+						'fs_type': 'btrfs',
+						'btrfs': _DEFAULT_ROOT,
+					}
+				]
+			}
+		],
+	}
+	raw: Any = {'disk_config': disk, 'bootloader_config': {'bootloader': 'grub'}}
+
+	assert 'snapper' not in _resolve.collect(raw)
 
 
 # -- reverse cover -----------------------------------------------------------
