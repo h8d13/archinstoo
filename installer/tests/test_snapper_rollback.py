@@ -44,9 +44,12 @@ def _root() -> PartitionModification:
 	return root
 
 
-def _config(snapshot: SnapshotType | None) -> DiskLayoutConfiguration:
+def _config(
+	snapshot: SnapshotType | None,
+	config_type: DiskLayoutType = DiskLayoutType.Default,
+) -> DiskLayoutConfiguration:
 	return DiskLayoutConfiguration(
-		config_type=DiskLayoutType.Default,
+		config_type=config_type,
 		device_modifications=[
 			DeviceModification(device=None, wipe=True, partitions=[_root()])  # type: ignore[arg-type]
 		],
@@ -73,6 +76,16 @@ def test_snapper_rollback_only_where_root_is_unpinned(
 	snapshot: SnapshotType | None, bootloader: Bootloader | None, expected: bool
 ) -> None:
 	assert _config(snapshot).snapper_rollback(bootloader) is expected
+
+
+@pytest.mark.parametrize(
+	'config_type', [DiskLayoutType.Manual, DiskLayoutType.Pre_mount]
+)
+def test_no_snapshots_off_the_default_layout(config_type: DiskLayoutType) -> None:
+	# @ at / on a custom layout does not make it the default one
+	config = _config(SnapshotType.Snapper, config_type)
+	assert not config.offers_snapshots()
+	assert not config.snapper_rollback(Bootloader.Systemd)
 
 
 @pytest.mark.parametrize('pinned', [True, False])
