@@ -351,7 +351,7 @@ class DiskLayoutConfiguration:
 			raise ValueError('lvm_config needs lvm_on_luks or luks_on_lvm')
 
 		if (
-			config.has_default_btrfs_vols()
+			config.offers_snapshots()
 			and (btrfs_arg := disk_config.get('btrfs_options', None))
 			is not None
 		):
@@ -378,10 +378,16 @@ class DiskLayoutConfiguration:
 			for vol in vols
 		)
 
+	def offers_snapshots(self) -> bool:
+		# snapper/timeshift only on the default layout: a manual or pre-mounted
+		# one may carry @ at / and still lay snapshots out its own way
+		return (
+			self.config_type == DiskLayoutType.Default
+			and self.has_default_btrfs_vols()
+		)
+
 	def btrfs_snapshot_type(self) -> SnapshotType | None:
-		# snapper/timeshift only fit the default btrfs layout, anything else
-		# has no snapshot config
-		if not self.has_default_btrfs_vols():
+		if not self.offers_snapshots():
 			return None
 		snapshot_config = (
 			self.btrfs_options.snapshot_config

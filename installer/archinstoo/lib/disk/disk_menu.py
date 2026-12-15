@@ -121,7 +121,7 @@ class DiskLayoutConfigurationMenu(AbstractSubMenu[DiskLayoutConfiguration]):
 		)
 
 		if disk_layout_conf:
-			return disk_layout_conf.has_default_btrfs_vols()
+			return disk_layout_conf.offers_snapshots()
 
 		return False
 

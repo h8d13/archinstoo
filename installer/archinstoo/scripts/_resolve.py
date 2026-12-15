@@ -23,6 +23,7 @@ from archinstoo.lib.host_services import accessibility_tools_in_use
 from archinstoo.lib.models.authentication import PrivilegeEscalation
 from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.device import (
+	DiskLayoutType,
 	FilesystemType,
 	ModificationStatus,
 	SubvolumeModification,
@@ -423,9 +424,14 @@ def collect(raw: ArchConfigSerialization) -> set[str]:
 	if str(font).startswith('ter-'):
 		pkgs.update(_flat('ter_fonts'))
 
-	# snapshots: guided only sets them up on the default btrfs layout
-	default_vols = _has_default_btrfs_vols(disk) if disk else False
-	btrfs = (disk.get('btrfs_options') if disk and default_vols else None) or {}
+	# snapshots: guided only sets them up on the default btrfs layout,
+	# mirrors DiskLayoutConfiguration.offers_snapshots()
+	offered = bool(
+		disk
+		and disk.get('config_type') == DiskLayoutType.Default.value
+		and _has_default_btrfs_vols(disk)
+	)
+	btrfs = (disk.get('btrfs_options') if disk and offered else None) or {}
 	snapshot = btrfs.get('snapshot_config')
 	snap_type: str = snapshot.get('type', '') if snapshot else ''
 	if snap_type in SCHEMA['snapshots']:
