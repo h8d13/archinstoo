@@ -1,6 +1,6 @@
 # BTRFS snapshots
 
-Offered with the default btrfs layout (subvolume `@` at `/`).
+Only offered with the default btrfs layout, not manual or pre-mounted ones.
 
 The ESP is never in a snapshot: going back across a kernel update would boot the
 new kernel against the old modules. Both tools get a hook,
@@ -36,10 +36,6 @@ the *pre* snapshot of a kernel update boots the old kernel.
 - Restores by swapping `@`: the root stays pinned to `@` and the default
   subvolume stays the top level, as Timeshift requires
 - hook (any bootloader): `/etc/timeshift/restore-hooks.d/50-archinstoo-boot`
-
-> [!NOTE]
-> `E: Failed to remove directory` at the end of a restore is Timeshift's own
-> cleanup, harmless.
 
 ## Either way
 
