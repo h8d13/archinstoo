@@ -55,7 +55,7 @@ Fixed same day [here](https://gitlab.archlinux.org/archlinux/packaging/packages/
 
 Reported [here](https://github.com/systemd/systemd/issues/43605)
 
-Fixed within weeks.
+Fixed within weeks [here](https://github.com/systemd/systemd/pull/43583).
 
 - DankMaterialShell add `setup` command and fix keyboard layouts
 
