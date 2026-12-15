@@ -99,7 +99,7 @@ def mounted_at(target: Path) -> dict[str, str]:
 			'-J',
 			'-l',
 			'-o',
-			'UUID,FSTYPE',
+			'UUID,FSTYPE,FSROOT',
 			'--mountpoint',
 			str(target),
 		]

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 	from archinstoo.lib.disk.device_handler import DeviceHandler
 
+from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.firmware import Arch
 from archinstoo.lib.models.users import Password
 from archinstoo.lib.output import debug, warn
@@ -388,6 +389,13 @@ class DiskLayoutConfiguration:
 			else None
 		)
 		return snapshot_config.snapshot_type if snapshot_config else None
+
+	def snapper_rollback(self, bootloader: Bootloader | None) -> bool:
+		# `snapper rollback` boots whatever the btrfs default subvolume is, so
+		# the root is left unpinned. GRUB pins it in grub.cfg on its own and
+		# boots snapshots through grub-btrfs
+		snapper = self.btrfs_snapshot_type() == SnapshotType.Snapper
+		return snapper and bootloader not in {None, Bootloader.Grub}
 
 	# layout-wide lookups, first match across devices, shared by the installer
 	# and the bootloader pre-flight

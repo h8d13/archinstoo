@@ -78,6 +78,7 @@ nav:
       - nVIDIA new / old: NVIDIA.md
       - Hybrid GFX: HYBRID_GFX.md
       - CachyOS kernels: CACHY_KERNELS.md
+      - BTRFS snapshots: BTRFS_SNAPSHOTS.md
   - Advanced:
       - ARM / aarch64 ports: ARM_SUPPORT.md
       - AUR / out-of-tree: OUT_OF_TREE.md
