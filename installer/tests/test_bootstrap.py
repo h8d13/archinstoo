@@ -10,6 +10,7 @@ import archinstoo
 from archinstoo import deps
 from archinstoo.lib import bootstrap
 from archinstoo.lib.cli import bootstrap_argv
+from archinstoo.lib.disk import utils as disk_utils
 from archinstoo.lib.exceptions import SysCallError
 from archinstoo.lib.utils.host import Host
 
@@ -180,6 +181,8 @@ def test_teardown_reads_mountinfo(
 
 	monkeypatch.setattr(bootstrap, 'ROOT', tmp_path)
 	monkeypatch.setattr(bootstrap, 'SysCommand', fake)
+	# is_mounted asks mountpoint(1) from the disk helpers
+	monkeypatch.setattr(disk_utils, 'SysCommand', fake)
 
 	bootstrap.teardown()
 
