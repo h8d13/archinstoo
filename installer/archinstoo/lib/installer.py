@@ -367,7 +367,12 @@ class Installer:
 	def setup_btrfs_snapshot(
 		self, snapshot_type: SnapshotType, bootloader: Bootloader | None = None
 	) -> None:
-		snapshots.setup_btrfs_snapshot(self, snapshot_type, bootloader)
+		snapshots.setup_btrfs_snapshot(
+			self,
+			snapshot_type,
+			bootloader,
+			rollback=self._disk_config.snapper_rollback(bootloader),
+		)
 
 	def setup_swap(self, config: SwapConfiguration) -> None:
 		if config.zram:

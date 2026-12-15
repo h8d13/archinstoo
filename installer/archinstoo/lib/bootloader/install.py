@@ -48,16 +48,21 @@ def _luks_uuid_from_mapper_dev(mapper_dev_path: Path) -> str:
 
 
 def refind_kernel_dir(
-	root: PartitionModification | LvmVolume, *, boot_on_root: bool
+	root: PartitionModification | LvmVolume,
+	*,
+	boot_on_root: bool,
+	pinned: bool = True,
 ) -> str:
 	# Directory holding vmlinuz/initramfs in refind's backslash form,
-	# relative to the volume refind addresses. On a btrfs root nothing
-	# sets a default subvolume, so the root subvolume is part of the path.
+	# relative to the volume refind addresses: its btrfs driver opens the
+	# default subvolume. Pinned, that is the top level and the root
+	# subvolume is part of the path; unpinned, @ is the default, and after
+	# `snapper rollback` the kernels come from inside the snapshot
 	if not boot_on_root:
 		# kernels sit at the top of the ESP or a separate /boot partition
 		return '\\'
 	subvols = root.btrfs_subvols
-	if subvols:
+	if subvols and pinned:
 		root_subvol = next((sv for sv in subvols if sv.is_root()), None)
 		if root_subvol:
 			return f'{root_subvol.name}\\boot\\'
@@ -90,6 +95,7 @@ class BootloaderInstaller:
 		# install's list stays put
 		self._extra_params = list(kernel_params)
 		self._zram = zram_enabled
+		self._pin_root_subvol = True
 
 	def _partitions(
 		self,
@@ -134,6 +140,9 @@ class BootloaderInstaller:
 		serial_console: str | None = None,
 	) -> None:
 		boot_partition, efi_partition, root = self._partitions()
+		self._pin_root_subvol = not self._disk_config.snapper_rollback(
+			bootloader
+		)
 
 		info(
 			f'Adding bootloader {bootloader.display_name()} to '
@@ -355,7 +364,9 @@ class BootloaderInstaller:
 				'rd.luks.options=fido2-device=auto,token-timeout=5,password-echo=no'
 			)
 
-		if id_root:
+		# unpinned, the root is the btrfs default subvolume, which
+		# `snapper rollback` moves
+		if id_root and self._pin_root_subvol:
 			for sub_vol in root.btrfs_subvols:
 				if sub_vol.is_root():
 					kernel_parameters.append(
@@ -363,6 +374,7 @@ class BootloaderInstaller:
 					)
 					break
 
+		if id_root:
 			kernel_parameters.append('rw')
 
 		kernel_parameters.append(
@@ -1065,7 +1077,9 @@ class BootloaderInstaller:
 				entry = f'"Arch Linux ({kernel}) UKI" "{kernel_params}"'
 			else:
 				kernel_dir = refind_kernel_dir(
-					root, boot_on_root=boot_on_root
+					root,
+					boot_on_root=boot_on_root,
+					pinned=self._pin_root_subvol,
 				)
 				initrd_path = (
 					f'initrd={kernel_dir}initramfs-{kernel}.img'

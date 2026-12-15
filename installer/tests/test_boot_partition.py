@@ -149,6 +149,14 @@ def test_refind_kernel_dir(
 	)
 
 
+def test_refind_kernel_dir_unpinned_follows_default_subvolume() -> None:
+	# snapper rollback: @ is the btrfs default, which refind's driver opens
+	kernel_dir = refind_kernel_dir(
+		_btrfs_root(DEFAULT_SUBVOLS), boot_on_root=True, pinned=False
+	)
+	assert kernel_dir == '\\boot\\'
+
+
 def test_refind_initrd_matches_installed_system() -> None:
 	# byte-for-byte what a real refind + ESP-at-/efi + btrfs install wrote
 	kernel_dir = refind_kernel_dir(_btrfs_root(DEFAULT_SUBVOLS), boot_on_root=True)
