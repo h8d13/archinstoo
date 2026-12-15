@@ -13,7 +13,7 @@ jobs:
     zizmor:
         runs-on: ubuntu-latest
         container:
-            image: archlinux/archlinux:latest@sha256:2e87adde90430ce26866778370629a55735b2947634508b053abf011d567d758
+            image: archlinux/archlinux:latest@sha256:8d7bbd87fbdb710275956b3223f447c538f8b8905d99aa2232097af64610b562
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
               with:
@@ -30,7 +30,7 @@ jobs:
     vulture:
         runs-on: ubuntu-latest
         container:
-            image: archlinux/archlinux:latest@sha256:2e87adde90430ce26866778370629a55735b2947634508b053abf011d567d758
+            image: archlinux/archlinux:latest@sha256:8d7bbd87fbdb710275956b3223f447c538f8b8905d99aa2232097af64610b562
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
               with:
