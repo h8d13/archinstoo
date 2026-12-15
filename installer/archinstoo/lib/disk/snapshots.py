@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from archinstoo.lib.chroot import chroot_prefix
 from archinstoo.lib.command import SysCommand
 from archinstoo.lib.disk.fstab import mounted_at
+from archinstoo.lib.disk.utils import is_mounted
 from archinstoo.lib.exceptions import DiskError, SysCallError
 from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.device import GRUB_SNAPSHOT_PACKAGES, SnapshotType
@@ -135,17 +136,21 @@ def _setup_snapper_rollback(target: Path) -> None:
 
 	# create-config nests .snapshots inside the root subvolume, and a snapshot
 	# leaves nested subvolumes out: booted into one, /.snapshots is empty.
-	# Mounted before genfstab, as @swap is, so its entry comes from findmnt
-	root = mounted_at(target)
-	SysCommand(
-		[
-			'mount',
-			'-o',
-			f'subvol={root["fsroot"]}/.snapshots',
-			f'UUID={root["uuid"]}',
-			str(target / '.snapshots'),
-		]
-	)
+	# Mounted before genfstab, as @swap is, so its entry comes from findmnt.
+	# A layout's own (@snapshots at /.snapshots) is mounted there already, and
+	# create-config skipped: there is no nested one to mount
+	snapshots = target / '.snapshots'
+	if not is_mounted(snapshots):
+		root = mounted_at(target)
+		SysCommand(
+			[
+				'mount',
+				'-o',
+				f'subvol={root["fsroot"]}/.snapshots',
+				f'UUID={root["uuid"]}',
+				str(snapshots),
+			]
+		)
 
 	_write_boot_hook(target, 'usr/lib/snapper/plugins')
 

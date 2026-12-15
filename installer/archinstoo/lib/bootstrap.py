@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from archinstoo import deps
 from archinstoo.lib.command import SysCommand
+from archinstoo.lib.disk.utils import is_mounted
 from archinstoo.lib.exceptions import FetchError, SysCallError
 from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.output import info, warn
@@ -219,16 +220,6 @@ def bind_into_root(host: Path, *flags: str) -> None:
 	inside = ROOT / host.relative_to('/')
 	inside.mkdir(parents=True, exist_ok=True)
 	mount(*flags, str(host), str(inside))
-
-
-def is_mounted(path: Path) -> bool:
-	# mountinfo, not Path.is_mount(): that compares st_dev with the parent,
-	# and the root's self-bind sits on the same filesystem
-	try:
-		SysCommand(['mountpoint', '-q', str(path)])
-	except SysCallError:
-		return False
-	return True
 
 
 def teardown() -> None:
