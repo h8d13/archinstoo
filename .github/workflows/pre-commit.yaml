@@ -14,7 +14,7 @@ jobs:
     pre-commit:
         runs-on: ubuntu-latest
         container:
-            image: archlinux/archlinux:latest@sha256:8d7bbd87fbdb710275956b3223f447c538f8b8905d99aa2232097af64610b562
+            image: archlinux/archlinux:latest@sha256:b0be0ce094b3a2c604b53694d03aa5aabb8d35897271cf7ba23bfdd81386a4f7
         steps:
             - name: Prepare arch
               run: |
