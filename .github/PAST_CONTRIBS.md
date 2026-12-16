@@ -15,6 +15,12 @@ Different trackers, different review, different lifetimes.
 
 Issues tracker:
 
+- Missing ret code in `btrfs-progs`
+
+Reported [here](https://github.com/kdave/btrfs-progs/issues/1186)
+
+Fixed in a month [here](https://github.com/kdave/btrfs-progs/pull/1215)
+
 - Missing `-` in `hwdetect`
 
 Reported [here](https://gitlab.archlinux.org/archlinux/packaging/packages/hwdetect/-/commit/772b300db7f70b513baa1e7178aaa2c8e666d9e2)
