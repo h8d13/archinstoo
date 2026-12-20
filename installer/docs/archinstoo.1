@@ -25,6 +25,8 @@ Generate config and exit without installing.
 Install straight from \fB\-\-config\fR with no menus or prompts. Needs a
 configuration that already carries a disk_config, and credentials as crypt(3)
 hashes (root_enc_password, users[].enc_password; examples/vm_unattended.json ships a pair).
+A user with home_enc needs users[].password instead: systemd-homed derives
+the home's key from it. It is read, never saved.
 .TP
 .B \-\-mountpoint \fIPATH\fR
 Alternate mount point (default: /mnt).
