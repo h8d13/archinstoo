@@ -116,8 +116,11 @@ class UserSerialization(TypedDict):
 	elev: bool
 	groups: NotRequired[list[str]]
 	enc_password: NotRequired[str | None]
+	# unattended only and never saved, like disk_encryption's password
+	password: NotRequired[str]
 	stash_urls: NotRequired[list[str]]
 	shell: NotRequired[str]
+	home_enc: NotRequired[bool]
 
 
 class Password:
@@ -168,6 +171,8 @@ class User:
 	groups: list[str] = field(default_factory=list)
 	stash_urls: list[str] = field(default_factory=list)
 	shell: Shell = Shell.BASH
+	# a LUKS home under systemd-homed: the account leaves /etc/passwd
+	home_enc: bool = False
 
 	@override
 	def __str__(self) -> str:
@@ -181,6 +186,7 @@ class User:
 			'elev': self.elev,
 			'groups': f'{len(self.groups)}/{len(self.groups)}',
 			'shell': self.shell.value,
+			'home_enc': self.home_enc,
 		}
 
 	def json(self) -> UserSerialization:
@@ -192,7 +198,13 @@ class User:
 			'groups': self.groups,
 			'stash_urls': self.stash_urls,
 			'shell': self.shell.value,
+			'home_enc': self.home_enc,
 		}
+
+	@property
+	def plaintext(self) -> str:
+		# empty when a config only gave the hash
+		return self.password.plaintext if self.password else ''
 
 	@staticmethod
 	def any_elevated(users: list[User]) -> bool:
@@ -211,9 +223,10 @@ class User:
 				continue
 
 			enc_password = entry.get('enc_password')
+			plaintext = entry.get('password', '')
 			password = (
-				Password(enc_password=enc_password)
-				if enc_password
+				Password(plaintext=plaintext, enc_password=enc_password)
+				if plaintext or enc_password
 				else None
 			)
 
@@ -226,6 +239,7 @@ class User:
 				shell=Shell(entry['shell'])
 				if 'shell' in entry
 				else Shell.BASH,
+				home_enc=entry.get('home_enc', False),
 			)
 
 			users.append(user)

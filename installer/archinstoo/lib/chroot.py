@@ -74,6 +74,75 @@ def run_in_target(
 	return SysCommand(cmd, peek_output=peek_output)
 
 
+# a system bus and one daemon inside the target, for a tool that only talks
+# D-Bus (homectl). $1: target, $2: daemon, $3: its bus name, then the command
+# rbind: a daemon that reads its paths back from /proc gets them as the host
+# sees them, the target bound over itself has those too
+# tmpfs: arch-chroot binds the host's /run, the sockets would replace its own
+# /run/systemd/system: sd-bus clients refuse to run without it
+# busctl list, not a call: one made before the daemon owns its name has dbus
+# activate a second one and the first fails
+_BUS = """
+set -e
+wait_for() {
+	for _ in $(seq 100); do
+		"$@" && return
+		sleep 0.1
+	done
+	return 1
+}
+on_bus() {
+	busctl list --acquired --no-legend | grep -q "^$1 "
+}
+mount --rbind / "$1"
+mkdir -p /run/dbus /run/systemd
+mount -t tmpfs tmpfs /run/dbus
+mount -t tmpfs tmpfs /run/systemd
+mkdir /run/systemd/system
+dbus-daemon --system --nofork --nopidfile &
+wait_for test -S /run/dbus/system_bus_socket
+"$2" &
+wait_for on_bus "$3"
+shift 3
+"$@"
+"""
+
+
+def run_with_bus(
+	target: Path,
+	daemon: str,
+	bus_name: str,
+	cmd: list[str],
+	env: dict[str, str] | None = None,
+) -> None:
+	# where the rbind lands; the mount itself ends with the call, as do the
+	# bus and the daemon with its pid namespace
+	inner = target / target.relative_to('/')
+	made = [path for path in (inner, *inner.parents) if not path.exists()]
+	inner.mkdir(parents=True, exist_ok=True)
+	try:
+		run(
+			[
+				'unshare',
+				'--mount',
+				*chroot_prefix(target),
+				'bash',
+				'-c',
+				_BUS,
+				'bus',
+				str(target),
+				daemon,
+				bus_name,
+				*cmd,
+			],
+			# secrets stay off argv and out of cmd_history
+			env=env,
+		)
+	finally:
+		for path in made:
+			path.rmdir()
+
+
 def run_attached(target: Path, cmd: list[str]) -> int:
 	# console inherited like drop_to_shell, for interactive prompts (FIDO2
 	# PIN/touch). Plain chroot, not -S: systemd-run detaches stdio from it

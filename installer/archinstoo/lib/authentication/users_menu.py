@@ -21,6 +21,7 @@ class UserList(ListManager[User]):
 			'Change shell',
 			'Manage groups',
 			'Promote/Demote user',
+			'Encrypt/Decrypt home',
 			'Delete User',
 		]
 
@@ -70,7 +71,11 @@ class UserList(ListManager[User]):
 		elif action == self._actions[5] and entry:  # promote/demote
 			user = next(filter(lambda x: x == entry, data))
 			user.elev = not user.elev
-		elif action == self._actions[6] and entry:  # delete
+		elif action == self._actions[6] and entry:  # home encryption
+			user = next(filter(lambda x: x == entry, data))
+			# homed derives the key from the password, a hash cannot
+			user.home_enc = not user.home_enc and bool(user.plaintext)
+		elif action == self._actions[7] and entry:  # delete
 			data = [d for d in data if d != entry]
 
 		return data

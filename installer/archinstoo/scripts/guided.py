@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.applications.application_handler import install_applications
 from archinstoo.lib.args import ArchConfig, get_arch_config_handler
+from archinstoo.lib.authentication.homed import convert_to_homed
 from archinstoo.lib.authentication.shell import install_shells
 from archinstoo.lib.bootloader.validation import validate_bootloader
 from archinstoo.lib.chroot import drop_to_shell, run_custom_user_commands
@@ -254,6 +255,10 @@ def perform_installation(
 		if args.advanced and (cc := config.custom_commands):
 			run_custom_user_commands(installation, cc)
 
+		# after everything that writes into a home
+		if config.auth_config:
+			convert_to_homed(installation, config.auth_config.users)
+
 		if not args.skip_fstab:
 			installation.genfstab()
 
@@ -303,6 +308,12 @@ def _validate_silent(config: ArchConfig) -> None:
 	if not config.disk_config:
 		error('--silent needs disk_config in the config, nothing to install to')
 		raise SystemExit(1)
+
+	# homed derives the key from the password, a hash cannot
+	for user in config.auth_config.users if config.auth_config else []:
+		if user.home_enc and not user.plaintext:
+			error(f'home_enc for {user.username} needs "password" set')
+			raise SystemExit(1)
 
 	# the menu runs these before it lets you start; unattended skipped them
 	# entirely, so a bad pairing only showed up as a failed bootloader
