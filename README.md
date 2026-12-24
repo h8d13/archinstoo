@@ -31,7 +31,7 @@ Can also check available ones:
 Test: `ping -c 3 google.com` if this returns `ttl=109 time=10.1 ms` 3 times...
 
 **For Wifi**:
-```shell
+```bash
 # check devices
 $ ip link
 
@@ -47,7 +47,7 @@ $ nmcli dev wifi connect "SSID" -a
 ### 2. Prep
 
 *If on the ISO instead of a live system*
-```shell
+```bash
 pacman-key --init
 pacman -Syy git python
 ```
@@ -59,13 +59,13 @@ pacman -Syy git python
 
 ### 3. Get the source code
 
-```shell
+```bash
 git clone https://github.com/h8d13/archinstoo
 ```
 
 ### 4. Run the code
 
-```shell
+```bash
 cd archinstoo/installer
 python -m archinstoo [args] # try -h or --help
 # some options are behind --advanced
@@ -84,7 +84,7 @@ if you're just starting out with Arch.
 > **Alternatively:** There are wrappers/helpers (which perform similar step to 4)
 > from the **repo root**:
 
-```shell
+```bash
 ./RUN # regular
 ./DEV # advanced
 ```
