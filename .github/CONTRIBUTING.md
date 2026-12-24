@@ -66,7 +66,7 @@ For each patch create a branch specifically targeted to fix something,
 It also means it should be the stable branch and single source of truth.
 
 For your submitted patches you'll likely need to get comfortable with `git` branches:
-```shell
+```bash
 # fork first, or make sure it's up to date w/ master
 git checkout <existing>
 git checkout -b <new>
@@ -166,7 +166,7 @@ through [GitHub issue tracker](https://github.com/h8d13/archinstoo/issues).
 
 Early tests for repro I mostly use [dev.vm](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/scripts/dev/vm.py)
 (`./RUN --script dev.vm help` for all of it)
-```shell
+```bash
 ./RUN --script dev.vm clean
 ./RUN --script dev.vm fresh #install
 ./RUN --script dev.vm boot #check stuff

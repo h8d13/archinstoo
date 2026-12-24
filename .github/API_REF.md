@@ -84,7 +84,7 @@ flag for an enum, the way `firewall`/`management` do.
 
 Then:
 
-```shell
+```bash
 python -m archinstoo --script schema   # regenerates schema.toml
 ./nvchecker/NVGEN gen                  # tracks the new packages
 ```

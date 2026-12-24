@@ -60,7 +60,7 @@ Since a lot can be handled through GUI and not config files.
 
 You can add Google fonts for extended language support
 and setup multiple keyboards once you have a basic system working.
-```shell
+```bash
 noto-fonts-cjk         # Chinese, Japanese, Korean
 noto-fonts-extra       # Full extended symbols
 ```

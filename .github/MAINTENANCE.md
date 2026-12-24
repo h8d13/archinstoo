@@ -3,7 +3,7 @@
 ## Maintaining your system
 
 I am stuck stepbro:
-```shell
+```bash
 CTRL + ALT + Fx
 # x being an F key nbr
 ```
@@ -11,7 +11,7 @@ This should let you access a tty,
 from there you can try to kill the problematic process or fix the issue.
 
 I dont know what I'm looking for:
-```shell
+```bash
 pacman -Qi pkg
 # pacman -Ql pkg
 pacman -Q | grep <pkg>
@@ -20,13 +20,13 @@ pacman -Q | grep <pkg>
 You can also `|` (pipe) to other useful stuff like `less`, `head`, `tail`, etc...
 
 I want to learn about something:
-```shell
+```bash
 pacman -S man-db
 man <pkg>
 ```
 
 I want to have a clean system:
-```shell
+```bash
 pacman -S pacman-contrib
 # tools for pacman
 paccache -r
@@ -39,7 +39,7 @@ mkinitcpio 40-3 -> 40-4
 ```
 
 I have slow mirrors:
-```shell
+```bash
 sudo reflector --protocol https --latest 20 --sort rate --save /etc/pacman.d/mirrorlist
 sudo pacman -Syyu
 # -yy forces db re-download (new mirror may differ), -u keeps it a full upgrade
@@ -54,7 +54,7 @@ pulls in a package linked against sonames the rest of your system does not have 
 Result: random binaries fail with `error while loading shared libraries`.
 [Partial upgrades are unsupported](https://wiki.archlinux.org/title/System_maintenance#Partial_upgrades_are_unsupported).
 
-```shell
+```bash
 # avoid
 sudo pacman -Sy <pkg>       # sync + install, no upgrade
 sudo pacman -Sy             # sync now...

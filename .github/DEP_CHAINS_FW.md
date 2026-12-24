@@ -10,7 +10,7 @@ This simulates the install flow and counts/parses recursive deps.
 You can simply exit the menu and select `Save selections`,
 you'll then find your config in the logger directory (`~/.local/state/archinstoo/`).
 
-```shell
+```bash
 ./RUN --script count examples/config_sample_full.json --why polkit
 
 {'bluez', 'intel-media-driver', 'libpulse', 'inotify-tools', 'mesa', 'cups', 'pipewire-pulse', 'micro', 'opendoas', 'base', 'vulkan-intel', 'timeshift', 'pipewire-alsa', 'pacman-contrib', 'gst-plugin-pipewire', 'wireplumber', 'pipewire', 'grub', 'system-config-printer', 'iwd', 'fail2ban', 'zram-generator', 'linux-zen', 'bottom', 'btrfs-progs', 'gdm', 'libva-intel-driver', 'pipewire-jack', 'networkmanager', 'ufw', 'git', 'linux-firmware', 'man-db', 'efibootmgr', 'syncthing', 'chromium', 'grub-btrfs', 'cups-pk-helper', 'bluez-utils'}
@@ -37,6 +37,6 @@ Network option `Copy from ISO` or `iwd standalone` other NM options pull in `pol
 
 ## Which firmware do I need ?
 
-```shell
+```bash
 ./RUN --script detect
 ```

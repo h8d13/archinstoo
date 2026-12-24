@@ -9,7 +9,7 @@ Its image carries `archinstoo`: boot it, then configure it with the usual instal
 
 ## 0. Get it
 
-```console
+```bash
 git clone --recurse-submodules https://github.com/h8d13/archinstoo
 ```
 
@@ -19,7 +19,7 @@ In an existing checkout: `git submodule update --init`.
 
 Needs `mkosi`.
 
-```console
+```bash
 isos/CAEOMA
 ```
 
@@ -29,7 +29,7 @@ The image lands in `caeoma/mkosi.output/caeoma_<version>.raw`.
 
 Write it to a whole disk, it grows to fill it on first boot:
 
-```console
+```bash
 sudo dd if=caeoma/mkosi.output/caeoma_<version>.raw of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
@@ -37,7 +37,7 @@ Log in as `root`, password `root`.
 
 ## 3. Configure
 
-```console
+```bash
 pacman -Syu
 cd /usr/share/archinstoo
 python3 -m archinstoo --skip-base --skip-boot --skip-fstab
@@ -58,8 +58,7 @@ them there.
 In the TUI:
 
 - Disk configuration: **Pre-mounted configuration**, `/` (the box's own
-  btrfs, as it is mounted; manual partitioning would have to unmount the disk
-  the box runs from)
+  btrfs, as it is mounted.
 - Bootloader: none
 - Swap: leave hibernation off, Caeoma brings its own swap file
 - the rest as usual: root password, users, locale, timezone, profile,
@@ -69,7 +68,7 @@ Then install. The changes are live right away.
 
 ## 4. Keep it
 
-```console
+```bash
 caeoma commit
 reboot
 ```

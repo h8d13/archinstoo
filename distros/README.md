@@ -39,7 +39,7 @@ Package names might differ per distro.
 From Alpine (mdev by default):
 `apk add python3 util-linux coreutils libarchive-tools gnupg eudev && setup-devd udev`
 
-```shell
+```bash
 # what follows -- runs inside the root, as given (no args: guided)
 ./RUN --script bootstrap -- [archinstoo args...]
 # the root is reused across runs, BOOT_DIR moves it (default /tmp/A2-boot)

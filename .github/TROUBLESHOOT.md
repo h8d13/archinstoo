@@ -8,12 +8,12 @@ Arch's [ISO](https://archlinux.org/download/) is built 1st of each month.
 > Using the **latest version** is often safer bet.
 
 Check:
-```shell
+```bash
 . ./PKGBUILD && pacman -Qu "${depends[@]}"
 # or the same with "${optdepends[@]}"
 ```
 Update:
-```shell
+```bash
 . ./PKGBUILD && pacman -Sy --needed "${depends[@]}"
 # or the same with "${optdepends[@]}"
 ```
@@ -23,7 +23,7 @@ For the lazy ones: `./DEV -h2t` or with optionals `./DEV -h2t -o`
 ### Issues with signatures/keyring
 
 > Check system BIOS clock / timezone
-```shell
+```bash
 killall gpg-agent
 rm -rf /etc/pacman.d/gnupg
 pacman-key --init

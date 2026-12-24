@@ -95,7 +95,7 @@ The schema purely follows the code, the installer never reads it.
 
 So to change what gets installed, change the codepath, then regenerate:
 
-```shell
+```bash
 python -m archinstoo --script schema
 ```
 
