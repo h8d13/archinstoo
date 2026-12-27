@@ -28,7 +28,7 @@ Source = "https://github.com/h8d13/archinstoo"
 # floors at the Arch repo versions: renovate moves each with its package,
 # pre-commit revs pin the hooks
 dev = [
-    "mypy>=2.4.0",  # renovate: arch=mypy
+    "mypy>=2.4.1",  # renovate: arch=mypy
     "pre-commit>=4.7.0",  # renovate: arch=pre-commit
     "ruff>=0.17.8",  # renovate: arch=ruff
     "pylint>=4.2.1",  # renovate: arch=python-pylint
