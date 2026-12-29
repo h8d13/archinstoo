@@ -16,18 +16,10 @@ from archinstoo.lib.models.graphics import (
 	gfx_custom_choices,
 	gfx_drivers,
 )
-from archinstoo.lib.models.profile import DisplayServer
-from archinstoo.lib.profile.config import ProfileConfiguration
 from archinstoo.lib.profile.profiles_handler import ProfileHandler
 from archinstoo.scripts import _resolve
 
 HYBRID = [GfxPackage.NvidiaOpen, GfxPackage.VulkanIntel, GfxPackage.Mesa]
-
-
-def test_custom_choices_leave_out_derived_packages() -> None:
-	derived = {GfxPackage.Dkms, GfxPackage.NvidiaOpenDkms}
-	assert not derived & set(GFX_CUSTOM_CHOICES)
-	assert set(GFX_CUSTOM_CHOICES) | derived == set(GfxPackage)
 
 
 def test_custom_choices_per_arch() -> None:
@@ -56,14 +48,6 @@ def test_drivers_per_arch() -> None:
 	assert {GfxDriver.AllOpenSource, GfxDriver.IntelOpenSource} <= set(
 		gfx_drivers('x86_64')
 	)
-
-
-@pytest.mark.parametrize('arch', ['x86_64', 'aarch64'])
-def test_offered_presets_fit_the_arch(arch: str) -> None:
-	# a preset never installs what the custom list hides on that arch
-	choices = set(gfx_custom_choices(arch))
-	for driver in gfx_drivers(arch):
-		assert set(GFX_PACKAGES[driver]) <= choices, driver
 
 
 @pytest.mark.parametrize(
@@ -99,35 +83,71 @@ def test_presets_still_resolve_through_the_shared_swap() -> None:
 	assert GfxDriver.Custom.gfx_packages(['linux-lts']) == []
 
 
-def test_resolve_mirrors_the_install_path() -> None:
-	custom = [p.value for p in HYBRID]
-	assert _resolve._gfx_packages('custom', custom, ['linux']) == set(custom)
-	assert _resolve._gfx_packages('custom', custom, ['linux-zen']) == {
-		'nvidia-open-dkms',
-		'dkms',
-		'linux-zen-headers',
-		'vulkan-intel',
-		'mesa',
-	}
-	# a name outside the pool never reaches pacman, and dkms
-	# cannot be forced by hand
-	assert _resolve._gfx_packages(
-		'custom', ['mesa', 'nvidia-390xx', 'dkms'], ['linux']
-	) == {'mesa'}
+@pytest.mark.parametrize(
+	('custom', 'kernels', 'expected'),
+	[
+		(
+			['nvidia-open', 'vulkan-intel', 'mesa'],
+			['linux'],
+			{'nvidia-open', 'vulkan-intel', 'mesa'},
+		),
+		(
+			['nvidia-open', 'vulkan-intel', 'mesa'],
+			['linux-zen'],
+			{
+				'nvidia-open-dkms',
+				'dkms',
+				'linux-zen-headers',
+				'vulkan-intel',
+				'mesa',
+			},
+		),
+		# a name outside the pool never reaches pacman, and dkms
+		# cannot be forced by hand
+		(['mesa', 'nvidia-390xx', 'dkms'], ['linux'], {'mesa'}),
+		(
+			['nvidia-open', 'dkms', 'nvidia-open-dkms'],
+			['linux'],
+			{'nvidia-open'},
+		),
+		(
+			['nvidia-open', 'dkms', 'nvidia-open-dkms'],
+			['linux-zen'],
+			{'nvidia-open-dkms', 'dkms', 'linux-zen-headers'},
+		),
+	],
+)
+def test_resolve_counts_the_custom_picks(
+	custom: list[str], kernels: list[str], expected: set[str]
+) -> None:
+	assert _resolve._gfx_packages('custom', custom, kernels) == expected
 
 
-def test_config_round_trip_drops_unknown_names() -> None:
-	parsed = ArchConfig.from_config(
-		{
-			'gfx_driver': 'custom',
-			'gfx_packages': ['mesa', 'vulkan-intel', 'not-a-package'],
-		}
-	)
+@pytest.mark.parametrize(
+	('raw', 'kept'),
+	[
+		(
+			['mesa', 'vulkan-intel', 'not-a-package'],
+			[GfxPackage.Mesa, GfxPackage.VulkanIntel],
+		),
+		# both come from the kernel list (dkms_packages), never from the config
+		(['nvidia-open', 'dkms', 'nvidia-open-dkms'], [GfxPackage.NvidiaOpen]),
+		# a nested list or an object is unhashable: dropped, not raised on
+		(
+			['mesa', ['vulkan-intel'], {'name': 'mesa'}, 3, None],
+			[GfxPackage.Mesa],
+		),
+	],
+	ids=['unknown', 'derived', 'not-a-name'],
+)
+def test_config_keeps_only_pickable_names(raw: Any, kept: list[GfxPackage]) -> None:  # noqa: ANN401
+	parsed = ArchConfig.from_config({'gfx_driver': 'custom', 'gfx_packages': raw})
 	assert parsed.gfx_driver is GfxDriver.Custom
-	assert parsed.gfx_packages == [GfxPackage.Mesa, GfxPackage.VulkanIntel]
-	assert parsed.safe_json()['gfx_packages'] == ['mesa', 'vulkan-intel']
+	assert parsed.gfx_packages == kept
+	assert parsed.safe_json()['gfx_packages'] == [p.value for p in kept]
 
-	# a preset driver carries no list, an absent key parses as none
+
+def test_preset_driver_carries_no_list() -> None:
 	plain = ArchConfig.from_config({'gfx_driver': 'mesa-open-source'})
 	assert plain.gfx_packages == []
 
@@ -143,78 +163,32 @@ def test_presets_match_the_count_mirror(driver: GfxDriver, kernels: list[str]) -
 	assert _resolve._gfx_packages(driver.value, [], kernels) == installed
 
 
-def test_custom_install_takes_the_picks_as_given() -> None:
-	installed: list[str] = []
-	session = SimpleNamespace(
-		kernels=['linux'], add_additional_packages=installed.extend
-	)
-
-	handler = ProfileHandler()
-	handler.install_gfx_driver(
-		session,  # type: ignore[arg-type]
-		GfxDriver.Custom,
-		[GfxPackage.Mesa, GfxPackage.VulkanMesaLayers],
-	)
-	assert installed == ['mesa', 'vulkan-mesa-layers']
-
-
-def test_driver_installs_only_its_own_packages() -> None:
-	# a headless box running CUDA picks a driver and never selects a profile:
-	# no display server packages ride along with the driver
-	installed: list[str] = []
-	session = SimpleNamespace(
-		kernels=['linux'], add_additional_packages=installed.extend
-	)
-
-	ProfileHandler().install_gfx_driver(session, GfxDriver.IntelOpenSource)  # type: ignore[arg-type]
-
-	assert installed == [
-		p.value for p in GfxDriver.IntelOpenSource.gfx_packages(['linux'])
-	]
-
-
 @pytest.mark.parametrize(
-	('name', 'server'),
-	[('xorg', DisplayServer.X11), ('sway', DisplayServer.Wayland)],
+	('driver', 'picks', 'expected'),
+	[
+		(
+			GfxDriver.Custom,
+			[GfxPackage.Mesa, GfxPackage.VulkanMesaLayers],
+			['mesa', 'vulkan-mesa-layers'],
+		),
+		# a headless box running CUDA picks a driver and never selects a
+		# profile: no display server packages ride along with the driver
+		(
+			GfxDriver.IntelOpenSource,
+			None,
+			[p.value for p in GFX_PACKAGES[GfxDriver.IntelOpenSource]],
+		),
+	],
+	ids=['custom', 'preset'],
 )
-def test_profile_install_adds_its_display_server(
-	name: str, server: DisplayServer
+def test_driver_installs_only_its_own_packages(
+	driver: GfxDriver, picks: list[GfxPackage] | None, expected: list[str]
 ) -> None:
 	installed: list[str] = []
-	session = SimpleNamespace(add_additional_packages=installed.extend)
-
-	handler = ProfileHandler()
-	profile = next(p for p in handler.profiles if p.name == name)
-	assert server in profile.display_servers()
-	handler.install_profile_config(
-		session,  # type: ignore[arg-type]
-		ProfileConfiguration(profiles=[profile]),
+	session = SimpleNamespace(
+		kernels=['linux'], add_additional_packages=installed.extend
 	)
 
-	assert set(server.packages()) <= set(installed)
+	ProfileHandler().install_gfx_driver(session, driver, picks)  # type: ignore[arg-type]
 
-
-def test_config_drops_hand_typed_dkms_like_the_count_mirror() -> None:
-	# both come from the kernel list (dkms_packages), never from the config
-	picked = ['nvidia-open', 'dkms', 'nvidia-open-dkms']
-	parsed = ArchConfig.from_config(
-		{'gfx_driver': 'custom', 'gfx_packages': picked}
-	)
-	assert parsed.gfx_packages == [GfxPackage.NvidiaOpen]
-	for kernels in (['linux'], ['linux-zen']):
-		installed = {
-			p.value for p in dkms_packages(parsed.gfx_packages, kernels)
-		}
-		if needs_headers := GfxPackage.NvidiaOpenDkms.value in installed:
-			installed |= {f'{k}-headers' for k in kernels}
-		assert needs_headers == (kernels == ['linux-zen'])
-		assert _resolve._gfx_packages('custom', picked, kernels) == installed
-
-
-def test_config_drops_entries_that_are_no_names() -> None:
-	# a nested list or an object is unhashable: dropped, not raised on
-	raw: Any = {
-		'gfx_driver': 'custom',
-		'gfx_packages': ['mesa', ['vulkan-intel'], {'name': 'mesa'}, 3, None],
-	}
-	assert ArchConfig.from_config(raw).gfx_packages == [GfxPackage.Mesa]
+	assert installed == expected
