@@ -652,8 +652,8 @@ def test_resolve_reads_every_section() -> None:
 # is generated from: kernels and vendor firmware, which a config names
 # directly. It parses those enums statically (ast) to stay
 # importable without the archinstoo runtime, so the checks below are: the parse
-# still matches the real enums, the committed nvchecker.toml still covers what
-# they yield, and every other enum of package names is in a section.
+# still matches the real enums, the committed nvchecker.toml still covers every
+# package named, and every other enum of package names is in a section.
 
 _NVDIR = Path(__file__).parents[2] / 'nvchecker'
 
@@ -710,15 +710,20 @@ def test_schema_lists_what_the_other_package_enums_name() -> None:
 	assert not missing, f'package enum members in no schema section: {missing}'
 
 
-def test_nvgen_toml_tracks_code_packages() -> None:
-	# the generated toml is committed; re-run `./NVGEN gen` when an enum changes
+def test_nvgen_toml_tracks_every_package(monkeypatch: pytest.MonkeyPatch) -> None:
+	# the generated toml is committed; re-run `./NVGEN gen` when a package is
+	# added. Group members come and go in Arch, so only our own names count
 	nvgen = _load_nvgen()
 	toml_path = _NVDIR / 'nvchecker.toml'
 	if not toml_path.is_file():
 		pytest.skip('nvchecker/nvchecker.toml not generated')
 
 	tracked = set(tomllib.loads(toml_path.read_text())) - {'__config__'}
-	missing = sorted(nvgen.code_packages() - tracked)
+	if not (groups := nvgen.groups_mod.sync()):
+		pytest.skip('no synced pacman db to tell groups from packages')
+	monkeypatch.setattr(nvgen.groups_mod, 'sync', dict)
+	named = set(tomllib.loads(nvgen.generate_toml()))
+	missing = sorted(named - tracked - {'__config__'} - set(groups))
 	assert not missing, (
 		f'nvchecker.toml is stale, run `./NVGEN gen`: missing {missing}'
 	)
