@@ -108,13 +108,6 @@ class GlobalMenu(AbstractMenu[None]):
 			),
 			MenuItem.separator(),  # critical - assumed empty and mandatory
 			MenuItem(
-				text='System',
-				value=self._arch_config,
-				action=self._select_system,
-				preview_action=self._prev_system,
-				# no key: it spans several ArchConfig fields, not one
-			),
-			MenuItem(
 				text='Disk config',
 				action=self._select_disk_config,
 				preview_action=self._prev_disk_config,
@@ -130,6 +123,13 @@ class GlobalMenu(AbstractMenu[None]):
 				value_validator=self._validate_auth_config,
 			),
 			MenuItem.separator(),  # resumed choices - from cfg json file
+			MenuItem(
+				text='System',
+				value=self._arch_config,
+				action=self._select_system,
+				preview_action=self._prev_system,
+				# no key: it spans several ArchConfig fields, not one
+			),
 			MenuItem(
 				text='Locales',
 				action=self._locale_selection,
