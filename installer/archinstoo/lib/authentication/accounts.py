@@ -13,6 +13,8 @@ from archinstoo.lib.output import debug, error, info, warn
 from archinstoo.lib.utils.paths import LPath
 
 if TYPE_CHECKING:
+	from pathlib import Path
+
 	from archinstoo.lib.installer import Installer
 
 # on the running system; under a target, relative_to_root()
@@ -123,7 +125,7 @@ class UserCreator:
 
 		self._installation.arch_chroot(cmd)
 
-		set_user_password(self._installation, user)
+		set_user_password(self.target, user)
 
 		for group in user.groups:
 			debug(f'Adding {user.username} to group {group}')
@@ -192,7 +194,7 @@ class UserCreator:
 		doas_conf.chmod(0o644)
 
 
-def set_user_password(installation: Installer, user: User) -> bool:
+def set_user_password(target: Path, user: User) -> bool:
 	info(f'Setting password for {user.username}')
 
 	if not user.password:
@@ -201,7 +203,7 @@ def set_user_password(installation: Installer, user: User) -> bool:
 
 	enc_password = hash_password(user.password)
 	input_data = f'{user.username}:{enc_password}'.encode()
-	cmd = [*chroot_prefix(installation.target), 'chpasswd', '--encrypted']
+	cmd = [*chroot_prefix(target), 'chpasswd', '--encrypted']
 
 	try:
 		run(cmd, input_data=input_data)

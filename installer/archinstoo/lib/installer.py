@@ -324,7 +324,7 @@ class Installer:
 		accounts.UserCreator(self, users, privilege_escalation).create()
 
 	def set_user_password(self, user: User) -> bool:
-		return accounts.set_user_password(self, user)
+		return accounts.set_user_password(self.target, user)
 
 	def lock_root_account(self) -> bool:
 		return accounts.lock_root_account(self)
