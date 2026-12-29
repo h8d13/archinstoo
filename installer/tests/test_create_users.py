@@ -20,6 +20,7 @@ def _create(
 	monkeypatch: pytest.MonkeyPatch,
 	password: Password | None,
 	priv_esc: PrivilegeEscalation,
+	username: str = 'ada',
 ) -> tuple[list[str], dict[str, str]]:
 	(tmp_path / 'etc').mkdir()
 	(tmp_path / 'etc/makepkg.conf').write_text(UNSET['etc/makepkg.conf'])
@@ -39,10 +40,10 @@ def _create(
 	)
 	accounts.UserCreator(
 		installation,  # type: ignore[arg-type]
-		[User('ada', password, True)],
+		[User(username, password, True)],
 		priv_esc,
 	).create()
-	assert commands == [['useradd', '-m', '-G', 'wheel', 'ada']]
+	assert commands == [['useradd', '-m', '-G', 'wheel', username]]
 
 	# every file under the target's etc, with what it holds
 	written = {
@@ -115,3 +116,15 @@ def test_sudoers_rule_is_read_only(
 
 	rule = tmp_path / 'etc/sudoers.d/00_ada'
 	assert rule.stat().st_mode & 0o777 == 0o440
+
+
+def test_dotted_username_gets_a_rule_sudo_reads(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	# sudoers(5): files in an @includedir with a dot in their name are skipped
+	password = Password(enc_password='$y$hash')
+	_, written = _create(
+		tmp_path, monkeypatch, password, PrivilegeEscalation.Sudo, 'john.doe'
+	)
+
+	assert written['etc/sudoers.d/00_john_doe'] == 'john.doe ALL=(ALL) ALL\n'

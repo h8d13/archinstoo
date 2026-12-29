@@ -1,4 +1,3 @@
-import re
 from subprocess import CalledProcessError
 from typing import TYPE_CHECKING, Final
 
@@ -168,13 +167,12 @@ class UserCreator:
 			f'{num_of_rules_already:02d}'  # We want 00_user1, 01_user2, etc
 		)
 
-		# Guarantees that username str does not contain invalid characters for a
-		# linux file name: \ / : * ? " < > |
-		safe_username_file_name = re.sub(
-			r'(\\|\/|:|\*|\?|"|<|>|\|)', '', user.username
+		# sudo skips files in sudoers.d with a dot in their name (sudoers(5)),
+		# and useradd takes john.doe
+		rule_file = (
+			sudoers_dir
+			/ f'{file_num_str}_{user.username.replace(".", "_")}'
 		)
-
-		rule_file = sudoers_dir / f'{file_num_str}_{safe_username_file_name}'
 
 		with rule_file.open('a') as sudoers:
 			sudoers.write(f'{user.username} ALL=(ALL) ALL\n')
