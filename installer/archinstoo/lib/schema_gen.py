@@ -166,7 +166,9 @@ def _app_sections() -> list[Section]:
 
 
 SECTIONS: tuple[Section, ...] = (
-	Section('base', lambda: BASE_PACKAGES, site='Installer'),
+	Section(
+		'base', lambda: BASE_PACKAGES, site='installation.minimal_installation'
+	),
 	Section(
 		'firmware',
 		lambda: {
@@ -174,12 +176,12 @@ SECTIONS: tuple[Section, ...] = (
 			FirmwareType.MINIMAL.value: [],
 			FirmwareType.VENDOR.value: [],
 		},
-		site='Installer',
+		site='installation.minimal_installation',
 	),
 	Section(
 		'accessibility',
 		lambda: ACCESSIBILITY_PACKAGES,
-		site='Installer',
+		site='installation.minimal_installation',
 	),
 	Section(
 		'lvm',

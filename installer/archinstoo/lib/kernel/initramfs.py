@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.exceptions import SysCallError
 from archinstoo.lib.hardware import SysInfo
+from archinstoo.lib.models.device import EncryptionType
 from archinstoo.lib.models.packages import LVM
 from archinstoo.lib.output import debug, info, log, warn
 
@@ -10,6 +11,7 @@ if TYPE_CHECKING:
 	from pathlib import Path
 
 	from archinstoo.lib.installer import Installer
+	from archinstoo.lib.models.device import DiskLayoutConfiguration
 
 RAID_HOOK = 'mdadm_udev'  # the package is mdadm
 
@@ -40,6 +42,21 @@ class Initramfs:
 		# the hook only knows x86 vendors and warns its way out elsewhere
 		if not SysInfo.is_x86_64():
 			self.hooks.remove('microcode')
+
+	def add_layout(self, disk_config: DiskLayoutConfiguration) -> None:
+		enc = disk_config.disk_encryption
+
+		if disk_config.lvm_config:
+			self.add_lvm()
+			types = {EncryptionType.LVM_ON_LUKS, EncryptionType.LUKS_ON_LVM}
+			if enc and enc.encryption_type in types:
+				self.add_encrypt(before=LVM)
+			return
+
+		if disk_config.on_raid():
+			self.add_raid()
+		if enc and any(p in enc.partitions for p in disk_config.filesystems()):
+			self.add_encrypt()
 
 	def add_lvm(self) -> None:
 		# after block so the volume group's device is online before lvm2

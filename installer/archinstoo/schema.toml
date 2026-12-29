@@ -14,7 +14,7 @@
 #
 #     python -m archinstoo --script schema
 
-# -- Installer --
+# -- installation.minimal_installation --
 [base]
 packages = ["base", "mkinitcpio"]
 
@@ -26,7 +26,6 @@ vendor = []
 [accessibility]
 packages = ["brltty", "espeakup", "alsa-utils"]
 
-# -- installation.minimal_installation --
 [lvm]
 packages = ["lvm2"]
 
