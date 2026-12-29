@@ -30,11 +30,8 @@ from archinstoo.lib.models.applications import (
 	TerminalConfiguration,
 	ThunderboltConfiguration,
 )
-from archinstoo.lib.tui.curses_menu import SelectMenu
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
-from archinstoo.lib.tui.prompts import prompt_choice, prompt_yes_no
-from archinstoo.lib.tui.result import ResultType
-from archinstoo.lib.tui.types import Alignment, FrameProperties
+from archinstoo.lib.tui.prompts import prompt_choice, prompt_choices, prompt_yes_no
 
 if TYPE_CHECKING:
 	from collections.abc import Callable
@@ -300,30 +297,14 @@ def select_management(
 		if m != Management.REFLECTOR or SysInfo.is_x86_64()
 	]
 	items = [MenuItem(m.value, value=m) for m in options]
-	group = MenuItemGroup(items)
-
-	header = 'Would you like to install management tools?\n'
-
-	if preset:
-		group.set_selected_by_value(preset.tools)
-
-	result = SelectMenu[Management](
-		group,
-		header=header,
-		allow_skip=True,
-		alignment=Alignment.CENTER,
+	tools = prompt_choices(
+		items,
+		preset.tools if preset else [],
+		header='Would you like to install management tools?\n',
+		frame='Management',
 		allow_reset=True,
-		frame=FrameProperties.min('Management'),
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Skip:
-			return preset
-		case ResultType.Selection:
-			return ManagementConfiguration(tools=result.get_values())
-		case ResultType.Reset:
-			return None
+	)
+	return ManagementConfiguration(tools) if tools else None
 
 
 def select_monitor(
@@ -371,27 +352,11 @@ def select_security(
 	preset: SecurityConfiguration | None = None,
 ) -> SecurityConfiguration | None:
 	items = [MenuItem(s.value, value=s) for s in Security]
-	group = MenuItemGroup(items)
-
-	header = 'Would you like to install security tools?\n'
-
-	if preset:
-		group.set_selected_by_value(preset.tools)
-
-	result = SelectMenu[Security](
-		group,
-		header=header,
-		allow_skip=True,
-		alignment=Alignment.CENTER,
+	tools = prompt_choices(
+		items,
+		preset.tools if preset else [],
+		header='Would you like to install security tools?\n',
+		frame='Security',
 		allow_reset=True,
-		frame=FrameProperties.min('Security'),
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Skip:
-			return preset
-		case ResultType.Selection:
-			return SecurityConfiguration(tools=result.get_values())
-		case ResultType.Reset:
-			return None
+	)
+	return SecurityConfiguration(tools) if tools else None

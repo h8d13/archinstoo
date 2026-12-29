@@ -7,7 +7,7 @@ from archinstoo.lib.profile.config import ProfileConfiguration
 from archinstoo.lib.profile.profiles_handler import ProfileHandler
 from archinstoo.lib.tui.curses_menu import SelectMenu
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
-from archinstoo.lib.tui.prompts import prompt_choice
+from archinstoo.lib.tui.prompts import prompt_choice, prompt_choices
 from archinstoo.lib.tui.result import ResultType
 from archinstoo.lib.tui.types import Alignment, FrameProperties
 
@@ -140,33 +140,15 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 			excluded = set(
 				profile.custom_settings.get('excluded_packages') or []
 			)
-			group = MenuItemGroup(
-				[MenuItem(p, value=p) for p in sorted(pkgs)]
-			)
-			group.set_selected_by_value(
-				[p for p in pkgs if p not in excluded]
-			)
-
-			result = SelectMenu[str](
-				group,
+			kept = prompt_choices(
+				[MenuItem(p, value=p) for p in sorted(pkgs)],
+				[p for p in pkgs if p not in excluded],
 				header='Toggle packages to install\n',
-				allow_skip=True,
-				alignment=Alignment.CENTER,
-				frame=FrameProperties.min(profile.name),
-				multi=True,
-			).run()
-
-			if result.type_ != ResultType.Selection:
-				continue
-
-			new_excluded = [
-				p
-				for p in pkgs
-				if p not in set(result.get_values() or [])
-			]
-			profile.custom_settings['excluded_packages'] = (
-				new_excluded or None
+				frame=profile.name,
 			)
+			profile.custom_settings['excluded_packages'] = [
+				p for p in pkgs if p not in kept
+			] or None
 
 	def _prev_customize_packages(self, _item: MenuItem) -> str | None:
 		profiles: list[Profile] = (

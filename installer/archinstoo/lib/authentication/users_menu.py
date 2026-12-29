@@ -5,9 +5,14 @@ from archinstoo.lib.menu.list_manager import ListManager
 from archinstoo.lib.models.users import Shell, SupplementaryGroup, User
 from archinstoo.lib.tui.curses_menu import SelectMenu
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
-from archinstoo.lib.tui.prompts import prompt_choice, prompt_text, prompt_yes_no
+from archinstoo.lib.tui.prompts import (
+	prompt_choice,
+	prompt_choices,
+	prompt_text,
+	prompt_yes_no,
+)
 from archinstoo.lib.tui.result import ResultType
-from archinstoo.lib.tui.types import Alignment, FrameProperties
+from archinstoo.lib.tui.types import Alignment
 
 from .password_prompt import get_password
 
@@ -171,31 +176,7 @@ def _select_shell(preset: Shell = Shell.BASH, elev: bool = False) -> Shell:
 
 def _select_groups(preset: list[str] | None = None) -> list[str]:
 	group = MenuItemGroup.from_enum(SupplementaryGroup)
-
-	if preset:
-		group.set_selected_by_value(
-			[
-				SupplementaryGroup(g)
-				for g in preset
-				if g in SupplementaryGroup
-			]
-		)
-
-	result = SelectMenu[SupplementaryGroup](
-		group,
-		allow_skip=True,
-		alignment=Alignment.CENTER,
-		frame=FrameProperties.min('Groups'),
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Selection:
-			return [g.value for g in result.get_values()]
-		case ResultType.Skip:
-			return preset or []
-		case _:
-			return preset or []
+	return [str(g) for g in prompt_choices(group, preset or [], frame='Groups')]
 
 
 def select_users(
