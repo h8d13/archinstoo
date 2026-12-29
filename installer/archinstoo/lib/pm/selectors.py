@@ -17,9 +17,8 @@ def select_additional_packages(preset: list[str] | None = None) -> list[str]:
 	packages = list_available_packages()
 	package_groups = PackageGroup.from_available_packages(packages)
 
-	# repos the packages actually came from, not the ones we asked for: a repo
-	# enabled in pacman.conf whose db failed to sync must not be advertised.
-	# dict.fromkeys dedupes while holding conf order
+	# not the ones enabled: a db may have failed to sync. dict.fromkeys dedupes in
+	# conf order
 	repos_text = ', '.join(dict.fromkeys(p.repository for p in packages.values()))
 
 	# Additional packages (with some light weight error handling for

@@ -203,15 +203,12 @@ class FilesystemHandler:
 		self,
 		partitions: list[PartitionModification],
 	) -> None:
-		# Format can be given an overriding path, for instance /dev/null to test
-		# the formatting functionality and in essence the support for the given
-		# filesystem. don't touch existing partitions or raw partitions (e.g.
-		# BIOS boot ef02), or LVM PVs (pvcreate handles those)
 		create_or_modify_parts = [
 			p
 			for p in partitions
-			if p.is_create_or_modify()
-			and p.fs_type is not None
+			if p.is_create_or_modify()  # never existing partitions
+			and p.fs_type is not None  # raw, e.g. BIOS boot ef02
+			# pvcreate handles those
 			and p.fs_type is not FilesystemType.LVM
 		]
 
@@ -294,18 +291,15 @@ class FilesystemHandler:
 			self._setup_lvm(lvm_config, enc_mods)
 			self._format_lvm_vols(lvm_config)
 
-			# Don't close LVM or LUKS during setup - keep everything active
-			# The installation phase will handle unlocking and mounting
-			# Closing causes "parent leaked" and lvchange errors
+			# stays open for the install: closing causes "parent leaked" and
+			# lvchange errors
 		elif enc_config.encryption_type == EncryptionType.LUKS_ON_LVM:
 			self._setup_lvm(lvm_config)
 			enc_vols = self._encrypt_lvm_vols(lvm_config, enc_config, False)
 			self._format_lvm_vols(lvm_config, enc_vols)
 
-			# Lock LUKS devices but keep LVM active
-			# LVM volumes must remain active for later
-			# re-unlock during installation
 			for luks in enc_vols.values():
+				# LVM stays active, the install re-unlocks these
 				luks.lock()
 
 	def _setup_lvm(
@@ -475,14 +469,12 @@ class FilesystemHandler:
 		return enc_mods
 
 	def _lvm_vol_handle_e2scrub(self, vol_gp: LvmVolumeGroup) -> None:
-		# from arch wiki:
-		# If a logical volume will be formatted with ext4, leave at least 256
-		# MiB free space in the volume group to allow using e2scrub
 		if any(vol.fs_type == FilesystemType.EXT4 for vol in vol_gp.volumes):
 			largest_vol = max(vol_gp.volumes, key=lambda x: x.length)
 
 			self._device_handler.lvm_vol_reduce(
 				largest_vol.safe_dev_path,
+				# free space in the VG that e2scrub needs (arch wiki)
 				Size(256, Unit.MiB, SectorSize.default()),
 			)
 

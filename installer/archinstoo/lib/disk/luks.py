@@ -194,10 +194,6 @@ class Luks2:
 
 		key_file_arg, passphrase = self._get_passphrase_args(key_file)
 
-		# dm-crypt drops discards without this, so fstrim.timer trims nothing on
-		# an encrypted root. --persistent stores it in the LUKS2 header,
-		# so every later unlock inherits it. Tradeoff:
-		# cryptsetup-open(8) --allow-discards.
 		cmd = [
 			'cryptsetup',
 			'--batch-mode',
@@ -207,7 +203,9 @@ class Luks2:
 			*key_file_arg,
 			'--type',
 			'luks2',
+			# else fstrim.timer trims nothing; tradeoff: cryptsetup-open(8)
 			'--allow-discards',
+			# kept in the LUKS2 header for every later unlock
 			'--persistent',
 		]
 
@@ -249,10 +247,8 @@ class Luks2:
 			SysCommand(f'cryptsetup close {child.name}')
 
 	def create_crypttab_entry(self, target_path: Path) -> None:
-		# Create a crypttab entry without a keyfile so systemd prompts for a
-		# passphrase at boot. Used when the root partition is unencrypted
-		# writing a keyfile there would expose it in plaintext.
 		crypttab_path = target_path / CRYPTTAB.relative_to('/')
+		# prompts at boot: a keyfile on an unencrypted root is plaintext
 		self._crypttab(crypttab_path, Path('none'), options=['luks'])
 
 	def create_keyfile(

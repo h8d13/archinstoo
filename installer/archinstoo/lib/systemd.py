@@ -15,13 +15,11 @@ if TYPE_CHECKING:
 
 
 def _systemctl_target(installation: Installer, action: str, service: str) -> None:
-	# host systemctl drives the target offline via --root=. A non-systemd
-	# host (alpine, ...) has no systemctl binary, so run the target's own
-	# systemctl inside the chroot instead. enable/disable only write unit
-	# symlinks, so they work without a running pid1 in the chroot.
 	if shutil.which('systemctl'):
 		SysCommand(f'systemctl --root={installation.target} {action} {service}')
 	else:
+		# non-systemd host (alpine): the target's own, enable only writes
+		# symlinks and needs no pid1
 		installation.arch_chroot(f'systemctl {action} {service}')
 
 

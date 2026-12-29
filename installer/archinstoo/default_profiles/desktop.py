@@ -105,13 +105,13 @@ class DesktopProfile(Profile):
 
 	@override
 	def provision(self, install_session: Installer, users: list[User]) -> None:
-		# xdg-user-dirs only runs itself from /etc/xdg/autostart or
-		# graphical-session-pre.target, and bare WMs (labwc, sway, i3...) reach
-		# neither. Create ~/Documents & co here instead; run_as goes through a
-		# login shell, so profile.d/locale.sh hands it the target LANG and the
-		# names come out localized
+		# xdg-user-dirs only starts from /etc/xdg/autostart or
+		# graphical-session-pre.target, bare WMs (labwc, sway, i3...) reach
+		# neither
 		for user in users:
 			try:
+				# login shell: profile.d/locale.sh sets LANG, so the
+				# names are localized
 				install_session.arch_chroot(
 					['xdg-user-dirs-update'], run_as=user.username
 				)

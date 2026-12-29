@@ -229,20 +229,16 @@ def teardown() -> None:
 
 
 def chroot_setup() -> None:
-	# arch-chroot's set by hand, no arch-chroot needed on the host. The self
-	# bind is pacman's CheckSpace mountpoint, private so a shared parent (/tmp
-	# on the ISO) gets no copy of the mounts below that teardown never sees
 	root = str(ROOT)
+	# pacman's CheckSpace needs a mountpoint. private: a shared parent (/tmp on the
+	# ISO) would get copies of the mounts below that teardown never sees
 	mount('--bind', '--make-private', root, root)
 	mount('-t', 'proc', 'proc', f'{root}/proc', '-o', 'nosuid,noexec,nodev')
 	# rslave: teardown's umount -R must not propagate back to the host's
 	# /sys and /dev submounts
 	bind_into_root(Path('/sys'), '--rbind', '--make-rslave')
 	bind_into_root(Path('/dev'), '--rbind', '--make-rslave')
-	# a layout mounted by hand on the host (pre-mounted config) has to be
-	# where the installer looks; rslave for the same teardown reason. Only
-	# then: a bare /mnt bound in is the host's root fs, which the target then
-	# stacks on and fstab/resume= picked up as /
+	# a bare /mnt is the host's root fs, fstab/resume= picked it up as /
 	if is_mounted(Path('/mnt')):
 		bind_into_root(Path('/mnt'), '--rbind', '--make-rslave')
 	# /run/udev: lsblk UUIDs, same reason as the udev check
@@ -272,14 +268,12 @@ def chroot_setup() -> None:
 
 
 def install_deps_cmd() -> str:
-	# the root is reused across runs: once the deps are in, skip syncing at
-	# all. -Syu: the tarball has no sync dbs. Only what -T lists as missing,
-	# the rest is in the tarball and each would warn 'up to date -- skipping'.
-	# -T reads the local db only: no repos, else each unsynced one warns
 	names = ' '.join(DEPENDS)
 	return (
+		# -T: skip syncing once the deps are in, and strap only what is missing.
+		# /dev/null: without repos no unsynced db warns
 		f'missing=$(pacman --config /dev/null -T {names}) || '
-		'pacman -Syu --noconfirm $missing'
+		'pacman -Syu --noconfirm $missing'  # the tarball has no sync dbs
 	)
 
 
@@ -303,23 +297,19 @@ def run_inside(src: Source, args: list[str]) -> int:
 		cd {INSIDE}
 		exec python -B -m archinstoo "$@"
 	"""
-	# A2_BOOTSTRAP: '/' is this throwaway root, archinstoo blocks live/packages
-	# A2_BOOT_ROOT: archinstoo names its log by the path the host sees
-	# LC_ALL: the host's locale is not generated in the root (perl hooks warn),
-	# glibc ships C.UTF-8 prebuilt
 	env = Env.get_envir(
 		{
-			'A2_BOOTSTRAP': '1',
+			'A2_BOOTSTRAP': '1',  # '/' is throwaway: blocks live/packages
+			# names the log by the path the host sees
 			'A2_BOOT_ROOT': str(ROOT),
+			# prebuilt, the host's locale is not generated here
 			'LC_ALL': 'C.UTF-8',
 		}
 	)
-	# own pid namespace, as arch-chroot does: what the run leaves behind
-	# (pacman-key's gpg-agent) dies with it instead of holding the root busy.
-	# This console, not SysCommand's pty: the menus read our stdin
 	argv = [
 		'unshare',
 		'--fork',
+		# pacman-key's gpg-agent dies with it, not holding the root busy
 		'--pid',
 		'--kill-child',
 		'chroot',

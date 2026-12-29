@@ -73,9 +73,8 @@ class FirewallApp:
 		install_session: Installer,
 		firewall: Firewall,
 	) -> None:
-		# openssh listens on 22 but a fresh firewalls blocks it
-		# https://github.com/archlinux/archinstall/issues/4616
-		# makes the ssh port accessible to a machine on first boot.
+		# a fresh firewall blocks 22, the machine must be reachable on first
+		# boot https://github.com/archlinux/archinstall/issues/4616
 		debug('Opening ssh ports in firewall')
 
 		try:

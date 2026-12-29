@@ -405,36 +405,31 @@ def console_args(opts: Opts) -> list[str]:
 		video = ['-device', opts.vga, '-display', opts.display]
 
 	if opts.console == 'serial':
-		# Headless and detached: the console is a unix socket plus a log, so
-		# dev.vm can connect, act and exit instead of holding a session open.
-		# Audio is dropped, no session to play into.
-		# ttyS1 is a plain file chardev: guest output redirected to /dev/ttyS1
-		# is a byte-exact transcript of one command (dev.vm capture). ttyS0
-		# stays the interactive end.
 		args = [
 			*video,
+			# ttyS0, interactive: dev.vm connects, acts and exits
 			*serial_log_args(),
 			'-chardev',
+			# ttyS1: byte-exact transcript of one command (dev.vm capture)
 			f'file,id=cap0,path={CAPTURE}',
 		]
 		if opts.x86:
 			args += ['-serial', 'chardev:ser0', '-serial', 'chardev:cap0']
 		else:
-			# q35's ISA 16550s become one dual-port PCI 16550 on virt,
-			# so the guest still sees ttyS0/ttyS1. The pl011 stays off
-			# the sockets: its QEMU model stops taking input after
-			# ~280 bytes in one line.
 			args += [
 				'-device',
+				# virt: still ttyS0/ttyS1 in the guest
 				'pci-serial-2x,chardev1=ser0,chardev2=cap0',
 				'-serial',
+				# the pl011 stops taking input after ~280 bytes in a
+				# line
 				'none',
 			]
 		return [
 			*args,
 			'-monitor',
 			f'unix:{MONITOR},server=on,wait=off',
-			'-daemonize',
+			'-daemonize',  # no audio either: no session to play into
 		]
 
 	if opts.console == 'tty':
@@ -483,23 +478,20 @@ def machine_args(opts: Opts) -> list[str]:
 
 
 def disk_args(opts: Opts, attach_iso: bool) -> list[str]:
-	# bootindex on both arches, never -boot order: OVMF rewrites BootOrder
-	# from QEMU's fw_cfg list and deletes the HD() entries (grub, systemd-boot,
-	# ...) it cannot match, so the disk has to be listed on every boot or a
-	# serial ISO run wipes the installed bootloader's entry. The disk yields
-	# to the cdrom whenever one is attached (bootindex 0 is left to -kernel,
-	# whose x86 linuxboot ROM claims it)
-	# A stays vda and B vdb whichever boots: only bootindex moves
+	# the cdrom goes first; 0 is left to -kernel (linuxboot ROM)
 	first = 2 if attach_iso else 0
 	disks = [opts.disk, TARGET] if opts.target else [opts.disk]
 	swap = opts.target == 'boot'
 	args = []
 	for n, disk in enumerate(disks):
+		# only bootindex moves: A stays vda, B vdb
 		index = first + (1 - n if swap else n)
 		args += [
 			'-drive',
 			f'file={disk},format=qcow2,if=none,id=hd{n}',
 			'-device',
+			# on every boot, never -boot order: OVMF deletes the HD()
+			# entries (grub, systemd-boot...) it cannot match in QEMU's list
 			f'virtio-blk-pci,drive=hd{n},bootindex={index}',
 		]
 	if not opts.x86:

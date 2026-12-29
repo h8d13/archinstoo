@@ -96,9 +96,7 @@ class SnapshotInstaller:
 		}
 
 		for config_name, mountpoint in snapper.items():
-			# snapper create-config makes its own .snapshots subvolume and
-			# errors if one exists (e.g. a manual layout that pre-created
-			# it); skip rather than abort the whole install
+			# pre-created by a manual layout: create-config would error
 			if (
 				self.target / mountpoint.lstrip('/') / '.snapshots'
 			).exists():
@@ -146,19 +144,17 @@ class SnapshotInstaller:
 		# the default subvolume is what boots once nothing pins the root
 		SysCommand(['btrfs', 'subvolume', 'set-default', str(self.target)])
 
-		# create-config nests .snapshots inside the root subvolume, and a
-		# snapshot leaves nested subvolumes out: booted into one, /.snapshots
-		# is empty.
-		# Mounted before genfstab, as @swap is, so its entry comes from findmnt.
-		# A layout's own (@snapshots at /.snapshots) is mounted there already,
-		# and create-config skipped: there is no nested one to mount
 		snapshots = self.target / '.snapshots'
+		# mounted already: a layout's own @snapshots
 		if not is_mounted(snapshots):
 			root = mounted_at(self.target)
 			SysCommand(
 				[
 					'mount',
 					'-o',
+					# nested in the root subvolume, which snapshots
+					# leave out: booted into one it is empty. Before
+					# genfstab, for its entry
 					f'subvol={root["fsroot"]}/.snapshots',
 					f'UUID={root["uuid"]}',
 					str(snapshots),

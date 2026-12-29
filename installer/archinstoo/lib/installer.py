@@ -97,9 +97,7 @@ class Installer:
 		self._helper_flags[key] = value
 
 	def sync_artifacts(self) -> None:
-		# log + saved config into the target's /etc/archinstoo.d. __exit__ does
-		# it on a clean exit; guided calls it first because reboot/poweroff
-		# kill the process before __exit__ runs
+		# guided calls it before reboot/poweroff kill us ahead of __exit__
 		if self._artifacts_synced:
 			return
 		copy_artifacts(self.target)
@@ -249,10 +247,7 @@ class Installer:
 
 		strap_base(self, self._disk_config, locale_config)
 
-		# Periodic TRIM may improve the performance and longevity of SSDs whilst
-		# having no adverse effect on other devices. Most distributions enable
-		# periodic TRIM by default.
-		#
+		# periodic TRIM helps SSDs and is harmless elsewhere
 		# https://github.com/archlinux/archinstall/issues/880
 		# https://github.com/archlinux/archinstall/issues/1837
 		# https://github.com/archlinux/archinstall/issues/1841

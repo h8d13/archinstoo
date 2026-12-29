@@ -82,12 +82,10 @@ class EncryptionCipher(Enum):
 
 	@property
 	def key_size(self) -> int:
-		# XTS splits the key blob in half (data + tweak), so 512 =>
-		# 256-bit cipher. Adiantum and HCTR2 take a single unsplit
-		# 256-bit key; passing 512 makes cryptsetup fail.
 		if '-xts-' in self.value:
+			# XTS splits it in half (data + tweak): 256-bit cipher
 			return 512
-		return 256
+		return 256  # Adiantum, HCTR2: unsplit, 512 makes cryptsetup fail
 
 
 class DiskLayoutType(Enum):
@@ -210,11 +208,10 @@ class DiskLayoutConfiguration:
 				)
 				continue
 
-			# /dev/nvme0n1 is whatever enumerated first today; the
-			# saved serial is the disk
-			# https://github.com/archlinux/archinstall/issues/2488
 			saved_serial = entry.get('serial')
 			live_serial = device.device_info.serial
+			# /dev/nvme0n1 is whatever enumerated first today, the serial is
+			# the disk https://github.com/archlinux/archinstall/issues/2488
 			if saved_serial and saved_serial != live_serial:
 				raise ValueError(
 					f'{device_path} is serial '
@@ -437,10 +434,9 @@ class DiskLayoutConfiguration:
 		return snapshot_config.snapshot_type if snapshot_config else None
 
 	def snapper_rollback(self, bootloader: Bootloader | None) -> bool:
-		# `snapper rollback` boots whatever the btrfs default subvolume is, so
-		# the root is left unpinned. GRUB pins it in grub.cfg on its own and
-		# boots snapshots through grub-btrfs
 		snapper = self.btrfs_snapshot_type() == SnapshotType.Snapper
+		# rollback moves the btrfs default subvolume. GRUB pins its own root in
+		# grub.cfg and boots snapshots through grub-btrfs
 		return snapper and bootloader not in {None, Bootloader.Grub}
 
 	# layout-wide lookups, first match across devices, shared by the installer
@@ -1245,12 +1241,8 @@ def has_separate_boot(
 	boot_partition: PartitionModification,
 	efi_partition: PartitionModification | None,
 ) -> bool:
-	# BootloaderInstaller falls back to boot_partition = efi_partition when nothing
-	# is mounted at /boot, so both names can be one object. Both getters walk
-	# the same partition list, so identity is the whole question, and `!=`
-	# answered it only by accident: obj_id is a per-instance uuid4 sitting in
-	# the dataclass __eq__. Comparing dev_path instead reads tidier but is
-	# wrong before partitioning, where every dev_path is still None.
+	# identity: with no /boot both names are one object. dev_path is None before
+	# partitioning, and `!=` only works through the per-instance obj_id
 	return efi_partition is not None and boot_partition is not efi_partition
 
 
@@ -2102,16 +2094,14 @@ class LsblkInfo:
 		log_sec = data.get('log-sec', 512)
 		sector_size = SectorSize(log_sec, Unit.B)
 		size = Size(data.get('size', 0), Unit.B, sector_size)
-		# lsblk emits mountpoints/fsroots as parallel arrays (one entry
-		# per mount); filter pairwise so fsroot→mountpoint zips stay
-		# aligned (a swapfile on a btrfs subvol reports mountpoint [SWAP]
-		# with a real fsroot). zip_longest: saved configs/fixtures may
-		# omit the fsroots column entirely.
 		mount_pairs = [
 			(m, f)
+			# parallel arrays: filter in pairs. longest: saved configs may
+			# omit fsroots
 			for m, f in zip_longest(
 				data.get('mountpoints', []), data.get('fsroots', [])
 			)
+			# a btrfs swapfile is [SWAP] with a real fsroot
 			if m is not None and m != '[SWAP]'
 		]
 		mountpoints = [Path(m) for m, _ in mount_pairs]

@@ -89,12 +89,10 @@ class FirmwareConfiguration:
 
 	@classmethod
 	def default(cls, is_vm: bool) -> Self:
-		# Guests boot on virtio/emulated devices that ship no blobs. Bare
-		# metal keeps FULL: a missed blob can cost the only NIC, with no
-		# network left to fix it.
 		if is_vm:
+			# virtio needs no blobs
 			return cls(firmware_type=FirmwareType.MINIMAL)
-		return cls()
+		return cls()  # FULL: a missed blob can cost the only NIC
 
 	def packages(self) -> list[str]:
 		# FULL's vendors are the picked optdeps, VENDOR's the picked splits

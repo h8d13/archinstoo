@@ -63,11 +63,10 @@ class DmsProfile(WaylandProfile):
 			'kimageformats',
 			# the keybind `dms setup` writes is pinned to alacritty
 			'alacritty',
-			# dms defaults: Inter Variable + Fira Code. the shell bundles
-			# both privately, but doctor <= 1.5.3 only checks fontconfig,
-			# and the terminal needs a real mono font anyway
+			# bundled by the shell, but doctor <= 1.5.3 only checks
+			# fontconfig
 			'inter-font',
-			'ttf-fira-code',
+			'ttf-fira-code',  # the terminal needs a real mono font anyway
 			*seat_packages(self.seat_access),
 		]
 
@@ -75,13 +74,6 @@ class DmsProfile(WaylandProfile):
 	def provision(self, install_session: Installer, users: list[User]) -> None:
 		super().provision(install_session, users)
 
-		# `dms setup headless` writes the compositor config and the dms/
-		# overrides, then `systemctl --user add-wants` dms.service on the
-		# compositor's own unit (niri.service, hyprland-session.target,
-		# mango-session.target). if that fails the config starts the shell
-		# itself, so no global enable here: graphical-session.target would
-		# double it there and start it under any other DE too.
-		# it has to run as the user: everything lands under their $HOME
 		for user in users:
 			info(
 				f'Running dms setup for {user.username} '
@@ -90,6 +82,10 @@ class DmsProfile(WaylandProfile):
 			install_session.arch_chroot(
 				[
 					'dms',
+					# wants dms.service on the compositor's own
+					# unit, or has its config start the shell. Not
+					# enabled globally: graphical-session.target
+					# would start it twice, and under other DEs too
 					'setup',
 					'headless',
 					'--compositor',
@@ -98,6 +94,7 @@ class DmsProfile(WaylandProfile):
 					'alacritty',
 					'--skip-existing',
 				],
+				# everything lands under their $HOME
 				run_as=user.username,
 			)
 

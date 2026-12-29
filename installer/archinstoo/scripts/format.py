@@ -60,9 +60,6 @@ def perform_installation(
 		# so claim it rather than let the exit summary report it as skipped
 		installation.set_helper_flag('base', True)
 
-		# Mount all the drives to the desired mountpoint
-		# This *can* be done outside of the installation, but the
-		# installer can deal with it.
 		info('Mounting the formatted layout...')
 		installation.mount_ordered_layout()
 

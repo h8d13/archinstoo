@@ -83,12 +83,12 @@ def qemu_img(*args: str) -> None:
 
 
 def write_seed(seed: Path, distro: str, password: str, user_data: Path | None) -> None:
-	# vendor-data/network-config must exist: cloud-init retries 404s ~1/s for
-	# ~20s each, which shows as "stuck" at cloud-init-network.service.
-	# instance-id changes per run, else a reused overlay skips the seed
+	# both must exist: cloud-init retries 404s for ~20s each, which looks stuck at
+	# cloud-init-network.service
 	(seed / 'vendor-data').write_text('')
 	(seed / 'network-config').write_text('')
 	(seed / 'meta-data').write_text(
+		# per run, else a reused overlay skips the seed
 		f'instance-id: cloud-{distro}-{int(time.time())}\nlocal-hostname: '
 		f'cloud-{distro}\n'
 	)

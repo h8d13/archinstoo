@@ -43,9 +43,8 @@ class WaylandProfile(Profile):
 	@property
 	@override
 	def services(self) -> list[str]:
-		# empty unless seatd was picked, and only where the profile places
-		# the package too: a config can hand any profile the key, and
-		# enabling a unit nothing strapped aborts the install
+		# a config can hand any profile the key: enabling a unit nothing
+		# strapped aborts the install
 		return [
 			s for s in seat_services(self.seat_access) if s in self.packages
 		]
@@ -53,15 +52,14 @@ class WaylandProfile(Profile):
 	@property
 	@override
 	def default_greeter_type(self) -> GreeterType:
-		# Graphical display managers hold a session with DRM master open at
-		# handoff, so a seatd-based compositor (sway/niri/etc.) can't take over
-		# the GPU. TTY/session-transparent greeters (ly, greetd,
-		# cosmic-greeter) don't.
 		if self.uses_seatd:
 			debug(
 				f'{self.name}: seatd selected, using Ly instead of '
 				f'{self._default_greeter_non_seatd.value}'
 			)
+			# graphical greeters still hold DRM master at handoff, a seatd
+			# compositor can't take the GPU. ly, greetd, cosmic-greeter
+			# don't
 			return GreeterType.Ly
 		return self._default_greeter_non_seatd
 

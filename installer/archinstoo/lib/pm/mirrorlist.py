@@ -120,9 +120,7 @@ class MirrorListHandler:
 		mappings = self._mappings()
 		region_list = mappings[region]
 
-		# Only sort if we have remote mirror data with score/speed info
-		# Local mirrors lack this data and can be modified manually before-hand
-		# Or reflector potentially ran already
+		# a local list has no scores, and may be hand edited or reflector's
 		if _MirrorCache.is_remote and speed_sort:
 			# simple counter to show progress
 			total = len(region_list)
@@ -152,23 +150,19 @@ class MirrorListHandler:
 		sorting_placeholder: dict[str, list[MirrorStatusEntryV3]] = {}
 
 		for mirror in mirror_status.urls:
-			# We filter out mirrors that have bad criteria values: disabled
-			# by mirror-list admins, not synced recently, or a bad
-			# mirror.score (error rate over time, reported from backend):
-			# https://github.com/archlinux/archweb/blob/31333d3516c91db9a2f2d12260bd61656c011fd1/mirrors/utils.py#L111C22-L111C66
 			if (
-				mirror.active is False
-				or mirror.last_sync is None
+				mirror.active is False  # disabled by admins
+				or mirror.last_sync is None  # not synced recently
 				or mirror.score is None
+				# error rate over time
+				# https://github.com/archlinux/archweb/blob/31333d3516c91db9a2f2d12260bd61656c011fd1/mirrors/utils.py#L111C22-L111C66
 				or mirror.score >= 100
 			):
 				continue
 
 			if not mirror.country:
-				# TODO: This should be removed once RFC!29 is merged and
-				# completed Until then, there are mirrors which lacks
-				# data in the backend and there is no way of knowing
-				# where they're located. So we have to assume world-wide
+				# TODO: remove once RFC!29 is completed, until then some
+				# mirrors have no location data
 				mirror.country = 'Worldwide'
 
 			if mirror.url.startswith('http'):
@@ -222,9 +216,8 @@ class MirrorListHandler:
 					protocol=urllib.parse.urlparse(url).scheme,
 					active=True,
 					country=current_region or 'Worldwide',
-					# The following values are normally populated by
-					# archlinux.org mirror-list endpoint, and can't
-					# be known from just the local mirror-list file.
+					# not in the local file, from here on
+					# placeholders
 					country_code='WW',
 					isos=True,
 					ipv4=True,

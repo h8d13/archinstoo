@@ -185,10 +185,7 @@ class MenuItemGroup:
 			try:
 				return self.items.index(self.focus_item)
 			except ValueError:
-				# on large menus (15k+) when filtering very quickly
-				# the index search is too slow while the items are
-				# reduced by the filter and it will blow up as it
-				# cannot find the focus item
+				# fast filtering of a large menu (15k+) dropped the item
 				pass
 
 		return None

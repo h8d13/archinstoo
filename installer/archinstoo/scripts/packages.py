@@ -69,12 +69,10 @@ def perform_installation(
 				installation, profile_config
 			)
 
-			# Post-install profile hooks; no auth config here, so the person
-			# driving the install through sudo/doas is the
-			# provision target and profile group wiring
-			# (seat/docker) reaches their account only
 			users = (
 				[User(name, None, False)]
+				# no auth config here: the sudo/doas invoker, so
+				# seat/docker groups reach their account only
 				if (name := Host.invoking_username())
 				else []
 			)

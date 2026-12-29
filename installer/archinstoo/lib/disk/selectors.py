@@ -115,8 +115,7 @@ def select_mount_options() -> list[str]:
 	compression = 'Use compression'
 	disable_cow = 'Disable Copy-on-Write'
 
-	# noatime is always included for btrfs to avoid unnecessary metadata
-	# writes due to atime updates interacting poorly with CoW and snapshots
+	# atime updates make CoW copy metadata, worse with snapshots
 	# https://github.com/archlinux/archinstall/issues/582
 	default_options = [BtrfsMountOption.noatime.value]
 

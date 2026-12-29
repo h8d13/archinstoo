@@ -115,16 +115,11 @@ def restore_perms(path: Path, recursive: bool = False) -> None:
 
 
 def _default_log_dir() -> Path:
-	# One rule everywhere: logs belong to the human who invoked the command,
-	# not to the cwd, the install layout, or the effective uid. So `./RUN` and
-	# `sudo ./RUN` append to one tree, and the directory (which also holds
-	# user_configuration.json and is wiped wholesale by --clean) is never
-	# shared between users.
-	#
-	# Under sudo the environment is root's, so the invoker's path comes from
-	# passwd rather than HOME/XDG_STATE_HOME.
+	# logs belong to the human who ran the command, not to the cwd or effective uid:
+	# `./RUN` and `sudo ./RUN` share one tree, users never do (--clean wipes it all)
 	if invoker := Host.invoking_username():
 		try:
+			# under sudo HOME/XDG_STATE_HOME are root's
 			home = Path(pwd.getpwnam(invoker).pw_dir)
 			return home / '.local' / 'state' / 'archinstoo'
 		except KeyError:

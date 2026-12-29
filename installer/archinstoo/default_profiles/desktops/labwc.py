@@ -33,12 +33,12 @@ class LabwcProfile(WaylandProfile):
 	def install(self, install_session: Installer) -> None:
 		super().install(install_session)
 
-		# xdg-desktop-portal-wlr only starts once the systemd user session
-		# knows the compositor; sway ships a drop-in for this, labwc
-		# leaves it to autostart
+		# sway ships a drop-in for this
 		autostart = install_session.target / 'etc/xdg/labwc/autostart'
 		autostart.parent.mkdir(parents=True, exist_ok=True)
 		line = (
+			# portal-wlr only starts once the user session knows the
+			# compositor
 			'systemctl --user import-environment WAYLAND_DISPLAY '
 			'XDG_CURRENT_DESKTOP && '
 		)

@@ -33,12 +33,11 @@ KEEP_ENV = (
 
 
 def chroot_prefix(target: Path, systemd_mode: bool = False) -> list[str]:
-	# plain chroot(1) inherits our environment (proxies); -S goes through
-	# systemd-run + setpriv --reset-env, which drops it but gives systemd
-	# tools the real system view (bootctl resolves the ESP for NVRAM).
-	# -S needs a booted systemd outside any chroot: never the bootstrap root
 	prefix = ['arch-chroot']
+	# -S needs a booted systemd: never the bootstrap root
 	if systemd_mode and Host.has_systemd():
+		# the real system view (bootctl finds the ESP for NVRAM), but it resets
+		# the environment (proxies)
 		prefix.append('-S')
 	prefix.append(str(target))
 	return prefix
@@ -82,9 +81,7 @@ def run_attached(target: Path, cmd: list[str]) -> int:
 
 
 def drop_to_shell(target: Path) -> None:
-	# inherit this console rather than run under SysCommand's pty: that one
-	# captures output but never feeds our stdin back in, so the shell would
-	# sit there taking no input
+	# not SysCommand: its pty never feeds our stdin to the shell
 	proc = subprocess.run(['arch-chroot', str(target)], check=False)  # noqa: S603,S607 - fixed argv, arch-chroot from $PATH
 	if proc.returncode:
 		# non-zero is normal: it carries out whatever the user last ran
@@ -93,11 +90,11 @@ def drop_to_shell(target: Path) -> None:
 
 
 def _reclaim_tty() -> None:
-	# the shell took the terminal for its job control and, from inside
-	# arch-chroot's pid namespace, cannot name our group to hand it back.
-	# Left in the background, our next prompt would stop us with SIGTTOU
+	# still in the background, tcsetpgrp would stop us
 	previous = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
 	try:
+		# the shell took the tty and, in its own pid namespace, cannot name our
+		# group to hand it back
 		os.tcsetpgrp(sys.stdin.fileno(), os.getpgrp())
 	except OSError, ValueError:
 		# no terminal on stdin: nothing was taken

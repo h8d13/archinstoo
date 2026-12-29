@@ -48,13 +48,13 @@ def teardown_layout(
 	disk_config: DiskLayoutConfiguration,
 	device_handler: DeviceHandler,
 ) -> None:
-	# Order: swapoff, unmount, deactivate VGs, close LUKS. Inner mappers close
-	# before the outer ones that hold them. No target: the layout was never
-	# mounted (disk ops failed), only mappings to close
+	# swapoff, unmount, VGs, LUKS: inner mappers close before the outer ones holding
+	# them
 	info('Tearing down target mounts and mappings...')
 
 	swapoff_layout(disk_config)
 
+	# None: disk ops failed, never mounted, only mappings to close
 	if target is not None:
 		try:
 			SysCommand(['umount', '-R', str(target)])

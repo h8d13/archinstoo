@@ -9,12 +9,10 @@ if TYPE_CHECKING:
 
 
 def scan_arrays() -> str:
-	# one ARRAY line per array assembled on the host. output(), not decode():
-	# the command runs on a pty, so every line comes back CRLF, and mdadm reads
-	# the stray CR as part of the UUID and drops the whole ARRAY line
 	try:
 		return (
 			SysCommand(['mdadm', '--detail', '--scan'])
+			# not decode(): mdadm reads the pty's CR as part of the UUID
 			.output()
 			.decode('utf-8', errors='backslashreplace')
 		)
@@ -24,12 +22,7 @@ def scan_arrays() -> str:
 
 
 def write_mdadm_conf(target: Path) -> None:
-	# mdadm_udev assembles by metadata alone, but only arrays named here come
-	# back under their own name; without them the root is /dev/md127. MAILADDR
-	# too: `mdadm --monitor` exits 1 when neither it nor PROGRAM is set, and
-	# the packaged config leaves both commented, so mdmonitor.service would
-	# land the fresh install in a degraded state.
-	# Appended, not written: the file is mdadm's own and documents the rest.
+	# arrays not named here come back as /dev/md127
 	arrays = scan_arrays()
 
 	if not arrays:
@@ -40,7 +33,9 @@ def write_mdadm_conf(target: Path) -> None:
 		arrays += '\n'
 
 	conf_path = target / 'etc' / 'mdadm.conf'
+	# append: the packaged file documents the rest
 	with conf_path.open('a') as conf:
+		# MAILADDR: mdmonitor.service fails without it or PROGRAM
 		conf.write(f'\n{arrays}MAILADDR root\n')
 
 	info(f'Added {len(arrays.splitlines())} array(s) and MAILADDR to {conf_path}')

@@ -80,11 +80,9 @@ class ProfileHandler:
 		# Deserialize JSON configuration for profile
 		profile: Profile | None = None
 
-		# the order of these is important, we want to
-		# load the custom profile file first so that we can then apply
-		# whatever was specified in the main/detail sections
 		custom_profiles: list[Profile] = []
 
+		# first: main/detail below can name its profiles
 		if custom_path := profile_config.get('path', None):
 			local_path = Path(custom_path)
 
@@ -135,16 +133,15 @@ class ProfileHandler:
 
 		profile.current_selection = one_shell(valid_sub_profiles)
 
-		# on top of the profile's own defaults: a config naming some keys keeps
-		# the rest, the compositor of dms and noctalia among them. A null or
-		# '' is an unset key, the way jsonify saves one: strip_none does not
-		# reach into the profiles list
 		custom_settings = profile_config.get('custom_settings') or {}
 		for sub_profile in valid_sub_profiles:
 			settings = custom_settings.get(sub_profile.name) or {}
+			# keeps the defaults of keys not named (dms' compositor)
 			sub_profile.custom_settings |= {
 				key: value
 				for key, value in settings.items()
+				# unset: strip_none does not reach into the profiles
+				# list
 				if value is not None and value != ''  # noqa: PLC1901 - value is Any
 			}
 
@@ -174,9 +171,8 @@ class ProfileHandler:
 			GreeterType(greeter) if greeter else None,
 		)
 
-		# the menu gates this on the selection; a hand-written config does not,
-		# and install_profile_config would drop it without a word after pacstrap
-		# had already run
+		# only the menu gates this, a hand-written config would lose its greeter
+		# silently after pacstrap
 		if config.greeter and not config.is_greeter_supported():
 			warn(
 				f'Greeter {config.greeter.value} in the config: no '
@@ -268,14 +264,13 @@ class ProfileHandler:
 				""")
 			)
 
-		# regreet (cage), noctalia and nwg-hello (sway) run their compositor
-		# as the greeter user; only seatd ships the seat group, logind needs
-		# no membership
 		if greeter in {
 			GreeterType.Regreet,
 			GreeterType.Noctalia,
 			GreeterType.NwgHello,
 		}:
+			# their compositor (cage, sway) runs as the greeter user; only
+			# seatd has the group, logind needs none
 			add_to_group(install_session, 'seat', ['greeter'])
 
 	def install_gfx_driver(
@@ -358,9 +353,6 @@ class ProfileHandler:
 		return profiles
 
 	def _verify_unique_profile_names(self, profiles: list[Profile]) -> None:
-		# All profile names have to be unique, this function will verify
-		# that the provided list contains only
-		# default_profiles with unique names
 		counter = Counter([p.name for p in profiles])
 		duplicates = [x for x in counter.items() if x[1] != 1]
 

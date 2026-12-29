@@ -42,16 +42,16 @@ class NwgShellProfile(WaylandProfile):
 	def provision(self, install_session: Installer, users: list[User]) -> None:
 		super().provision(install_session, users)
 
-		# the package ships no configs: the installer copies its skel into
-		# the user's $HOME. -w skips the prompts, -s the `systemctl reboot`
-		# that -w otherwise ends on. -k because its fallback is localectl's
-		# "VC Keymap" (console, e.g. be-latin1), which sway's xkb rejects.
-		# no graphical layout picked: libxkbcommon's own default
 		locale_config = install_session.handler.config.locale_config
+		# libxkbcommon's own default
 		layout = (locale_config and locale_config.xkb_layout) or 'us'
 		for user in users:
 			info(f'Running nwg-shell-installer for {user.username}')
 			install_session.arch_chroot(
+				# copies its skel into $HOME. -w: no prompts, -s: no
+				# `systemctl reboot` at the end, -k: else it takes
+				# localectl's console "VC Keymap" (be-latin1), which
+				# sway's xkb rejects
 				['nwg-shell-installer', '-w', '-s', '-k', layout],
 				run_as=user.username,
 			)

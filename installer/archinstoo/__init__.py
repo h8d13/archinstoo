@@ -99,9 +99,7 @@ if TYPE_CHECKING:
 
 
 def _log_env_info() -> None:
-	# install.log is appended to, so consecutive runs land in one file and
-	# read as duplicated output. Open each one with a line that says which
-	# run it is
+	# install.log is appended to: this line separates the runs
 	info(f'Ver: {__name__} {PKGVER} ({GITSTAT})')
 
 	# log which mode we are using
@@ -396,10 +394,9 @@ def run_as_a_module() -> int:
 		try:
 			rc = main(script, handler)
 		except KeyboardInterrupt:
-			# clean user abort: no traceback / bug-report noise. 128+SIGINT,
-			# what an uncaught ^C exits with, so callers can
-			# tell it from a failure
 			warn('Aborted by user.')
+			# 128+SIGINT, as an uncaught ^C: callers can tell it from a
+			# failure
 			rc = 130
 		except Exception as e:
 			exc = e

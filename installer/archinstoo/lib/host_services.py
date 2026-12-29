@@ -49,9 +49,7 @@ def _service_state(service_name: str) -> str:
 
 
 def accessibility_tools_in_use() -> bool:
-	# espeakup is a live-ISO accessibility unit. In a chroot systemctl
-	# answers is-active with "Running in chroot, ignoring command" and
-	# exit 0, which would read as active
+	# in a chroot is-active exits 0: "Running in chroot, ignoring command"
 	if not Host.has_systemd():
 		return False
 
@@ -73,12 +71,8 @@ def wait_iso_services(skip_ntp: bool, skip_wkd: bool) -> None:
 	# https://github.com/archlinux/archinstall/issues/3688
 	# be more descriptive about status in code + what user sees
 	if Host.running_from_host() or Host.running_from_bootstrap():
-		# NTP/keyring-wkd-sync are live-ISO startup units: archiso boots
-		# with an untrusted RTC and an empty trustdb and starts both. An
-		# installed host runs whatever it runs; an idle timesyncd there
-		# (networkd reporting offline, chrony instead, nothing) is not a
-		# sign the clock is wrong, and pacman fails loudly if it is.
-		# bootstrap: running inside arch-chroot from BOOT, no live units
+		# live-ISO units (untrusted RTC, empty trustdb): on a host an idle
+		# timesyncd is no wrong clock, pacman fails loudly if it is
 		debug(
 			'Running from host or bootstrap, skipping ISO '
 			'service-stop checks'
@@ -88,12 +82,11 @@ def wait_iso_services(skip_ntp: bool, skip_wkd: bool) -> None:
 	if not skip_ntp:
 		info('Waiting for NTP time synchronization...')
 
-		# a stalled timesyncd (no route, blocked UDP 123) would otherwise
-		# hold the install forever; keyring and TLS still work with a
-		# roughly right RTC, so give up after a minute and say so
 		started_wait = time.monotonic()
 		notified = False
 		synced = False
+		# a stalled timesyncd (no route, blocked UDP 123) must not hold the
+		# install; TLS and keyring work with a roughly right RTC
 		while time.monotonic() - started_wait < 60:
 			if not notified and time.monotonic() - started_wait > 5:
 				notified = True

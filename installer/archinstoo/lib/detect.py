@@ -162,9 +162,6 @@ def _modalias(dev: Path) -> str | None:
 
 
 def _bus_modules(bus: Path, release: str) -> set[str]:
-	# A driver directory is not a module name: i801_smbus lives in i2c_i801 and
-	# modinfo only answers to the latter. Unbound devices have no symlink to
-	# follow, so match their modalias against the kernel's own table instead.
 	if not bus.is_dir():
 		return set()
 
@@ -172,9 +169,11 @@ def _bus_modules(bus: Path, release: str) -> set[str]:
 	for dev in bus.iterdir():
 		link = dev / 'driver' / 'module'
 		if link.is_symlink():
+			# not the driver's own name: i801_smbus lives in i2c_i801
 			modules.add(link.resolve().name)
 			continue
 
+		# unbound: no symlink, ask the kernel's own table
 		if alias := _modalias(dev):
 			modules.update(
 				_run_splitlines(

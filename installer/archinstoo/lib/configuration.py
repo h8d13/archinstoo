@@ -39,9 +39,7 @@ class ConfigStore:
 		return logger.directory / cls._USER_CONFIG_FILENAME
 
 	def user_config_to_json(self) -> str:
-		# stamp what is running, not what a loaded config claimed: the label
-		# is how a replay knows which script produced the file, and every
-		# script saves through here
+		# what is running, not what a loaded config claimed: a replay reads it
 		self._config.script = get_arch_config_handler().get_script()
 
 		out = self._config.safe_json()
@@ -105,9 +103,8 @@ class ConfigStore:
 				# typed before the check below narrows the raw value
 				config: ArchConfigSerialization = data
 
-				# Validate at the boundary: valid JSON of the wrong type
-				# (list/scalar/null, or dict with non-str keys) must
-				# fail here, not mid-install downstream.
+				# valid JSON of the wrong type must fail here, not
+				# mid-install
 				if not isinstance(data, dict) or not all(
 					isinstance(k, str) for k in data
 				):

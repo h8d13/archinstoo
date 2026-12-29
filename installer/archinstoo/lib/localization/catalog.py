@@ -130,15 +130,13 @@ def list_locales() -> list[str]:
 
 
 def split_locale_name(sys_lang: str) -> tuple[str, str, str]:
-	# 'be_BY.UTF-8@latin' -> ('be_BY', 'UTF-8', '@latin'). The codeset comes
-	# back empty for names that omit it ('en_IL'). Peel the modifier first: it
-	# always trails the codeset, never the reverse (setlocale(3)).
+	# 'be_BY.UTF-8@latin' -> ('be_BY', 'UTF-8', '@latin')
 	name, modifier = sys_lang, ''
-	if '@' in name:
+	if '@' in name:  # first: it always trails the codeset (setlocale(3))
 		name, mod = name.split('@', 1)
 		modifier = f'@{mod}'
 
-	lang, _, codeset = name.partition('.')
+	lang, _, codeset = name.partition('.')  # empty for names without one ('en_IL')
 	return lang, codeset, modifier
 
 
@@ -150,13 +148,12 @@ def locale_encoding(sys_lang: str, sys_enc: str) -> str:
 
 
 def locale_entry_re(sys_lang: str, sys_enc: str) -> re.Pattern[str]:
-	# matches the SUPPORTED/locale.gen entry a selection needs. The first
-	# column names the codeset only sometimes ('en_IL UTF-8' vs 'en_GB.UTF-8
-	# UTF-8'), so both spellings match; anchor with fullmatch, else the
-	# ISO-8859-1 pattern also swallows 'xx_XX ISO-8859-15'.
+	# SUPPORTED/locale.gen entry of a selection. Use fullmatch: the ISO-8859-1
+	# pattern also starts 'xx_XX ISO-8859-15'
 	lang, _, modifier = split_locale_name(sys_lang)
 	enc = locale_encoding(sys_lang, sys_enc)
 	return re.compile(
+		# codeset optional: 'en_IL UTF-8' but 'en_GB.UTF-8 UTF-8'
 		rf'{re.escape(lang)}(\.{re.escape(enc)})?{re.escape(modifier)} '
 		rf'{re.escape(enc)}'
 	)
@@ -222,11 +219,6 @@ def _x11_rules_paths() -> list[Path]:
 
 @cache
 def _load_x11_registry() -> ET.Element:
-	# cached: the variant list is re-read on every layout change in the menu,
-	# and the registry is a quarter of a megabyte of XML. Raises instead of
-	# returning None when there is nothing to read: cache stores returns, not
-	# exceptions, so a blip on the fetch path is retried by the next caller
-	# rather than emptying every keymap list for the rest of the run
 	for path in _x11_rules_paths():
 		if not path.is_file():
 			continue
@@ -238,6 +230,8 @@ def _load_x11_registry() -> ET.Element:
 	# host ships no xkeyboard-config (alpine, minimal foreign hosts)
 	debug('No local xkeyboard-config registry, fetching the upstream one')
 	if (root := _fetch_x11_registry()) is None:
+		# not None: cache keeps returns but not exceptions, so the next caller
+		# retries the fetch
 		raise RequirementError(
 			'no xkeyboard-config registry on disk or upstream'
 		)
@@ -324,10 +318,9 @@ def _kbd_model_map_path() -> Path | None:
 
 @cache
 def _kbd_model_map() -> dict[str, tuple[str, str]]:
-	# console keymap -> (layout, variant), first row wins the way localed reads
-	# it. Model and options columns are dropped on purpose: the model column
-	# carries 'pc105+inet', which xkeyboard-config does not list, and every row
-	# sets terminate:ctrl_alt_bksp, a policy Arch does not ship
+	# console keymap -> (layout, variant), first row wins as in localed. Model and
+	# options are dropped: 'pc105+inet' is not in xkeyboard-config, and
+	# terminate:ctrl_alt_bksp is a policy Arch does not ship
 	table: dict[str, tuple[str, str]] = {}
 	path = _kbd_model_map_path()
 	if path is None:
@@ -366,13 +359,11 @@ def verify_x11_keyboard_layout(layout: str) -> bool:
 
 @cache
 def get_kb_layout() -> str:
-	# cached: every LocaleConfiguration.default() is fed this, and the locale menu
-	# builds a default per preview redraw, so an uncached probe forks
-	# localectl on every keystroke (and on a host without one, logs the same
-	# failure that many times). set_kb_layout() clears it when it moves
 	try:
 		lines = (
 			SysCommand(
+				# cached: the menu asks on every redraw; set_kb_layout()
+				# clears it
 				'localectl --no-pager status',
 				environment_vars={'SYSTEMD_COLORS': '0'},
 			)
@@ -441,9 +432,8 @@ def _strip_font_suffix(name: str) -> str:
 
 
 def _is_font_name(name: str) -> bool:
-	# what the sd-vconsole/consolefont hooks glob for, so the menu cannot offer
-	# a FONT= they reject. Forty kbd fonts carry no extension at all (alt-8x16,
-	# koi8r-8x16, ...), hence compression alone qualifying.
+	# the hooks' own globs: they reject any other FONT=. Forty kbd fonts have no
+	# extension (alt-8x16), so compression alone counts
 	return name.endswith(_FONT_COMPRESSION) or name.endswith(_FONT_EXTS)
 
 
@@ -480,25 +470,20 @@ def list_timezones() -> list[str]:
 		# present but failed. Read the tz db off disk in both cases.
 		debug(f'timedatectl unavailable ({e}), reading the tz db off disk')
 
-	# timedatectl talks to systemd-timedated over dbus; on a host with no
-	# running timedated the call blocks until the dbus activation timeout
-	# (looks hung). Read the tz db off disk instead.
+	# timedatectl hangs until the dbus timeout without timedated
 	return _scan_timezones()
 
 
 def _scan_timezones() -> list[str]:
-	# zone.tab / zone1970.tab list the canonical zone names in their third
-	# tab-separated column (lines starting with # are comments). zone.tab
-	# first: zone1970.tab merges zones alike since 1970, so it has no
-	# Europe/Amsterdam, Europe/Oslo... Honor glibc's TZDIR so non-FHS hosts
-	# (NixOS) can point at the tzdata store path.
+	# glibc's own variable: NixOS points it at the tzdata store path
 	root = Path(Env.get_value('TZDIR', '/usr/share/zoneinfo'))
+	# zone1970.tab merges zones: no Europe/Amsterdam, Europe/Oslo...
 	for tab in ('zone.tab', 'zone1970.tab'):
 		tabfile = root / tab
 		if not tabfile.is_file():
 			continue
 		zones = {
-			cols[2]
+			cols[2]  # canonical zone name
 			for line in tabfile.read_text().splitlines()
 			if not line.startswith('#')
 			and len(cols := line.split('\t')) >= 3

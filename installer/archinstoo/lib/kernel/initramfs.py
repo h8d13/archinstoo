@@ -59,10 +59,9 @@ class Initramfs:
 			self.add_encrypt()
 
 	def add_lvm(self) -> None:
-		# after block so the volume group's device is online before lvm2
-		# activates it; add_encrypt(before=LVM) then slots sd-encrypt in
-		# between, the order the wiki gives for LVM on LUKS
 		debug(f'Inserting {LVM} hook before filesystems')
+		# after block, so the VG's device is online; add_encrypt(before=LVM)
+		# goes in between, the wiki's order for LVM on LUKS
 		self.hooks.insert(self.hooks.index('filesystems'), LVM)
 
 	def add_raid(self) -> None:

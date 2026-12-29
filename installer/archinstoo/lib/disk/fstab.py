@@ -68,9 +68,8 @@ def _mount_entries(target: Path) -> list[str]:
 		# depth first, parents before children: mount order
 		children = fs.get('children', [])
 		stack[:0] = children
-		# a mount stacked on it at the same path hides it (a bind of the
-		# directory underneath, the host's fs below a pre-mounted target):
-		# only the top one is what boots
+		# hidden by a mount at the same path (a bind, the host's fs below a
+		# pre-mounted target): only the top one boots
 		if not fs['uuid'] or any(
 			child['target'] == fs['target'] for child in children
 		):

@@ -86,11 +86,9 @@ class LayoutMounter:
 				if p not in pvs and not p.is_delete()
 			]
 
-			# partitions have to mounted in the right order on btrfs the
-			# mountpoint will be empty as the actual subvolumes are getting
-			# mounted instead so we'll use '/' just for sorting
 			sorted_part_mods = sorted(
 				not_pv_part_mods,
+				# parents first; btrfs has none, its subvolumes do
 				key=lambda x: x.mountpoint or Path('/'),
 			)
 
@@ -179,10 +177,6 @@ class LayoutMounter:
 			)
 			return
 
-		# subvolumes carry their own mountpoints and win over the
-		# partition's, which a manual layout can still set: mounting that
-		# would put the install on the top-level subvolume and leave every
-		# subvolume created but unused
 		if part_mod.fs_type == FilesystemType.BTRFS and part_mod.btrfs_subvols:
 			if self._has_mountable_subvols(
 				part_mod.dev_path, part_mod.btrfs_subvols
@@ -192,6 +186,8 @@ class LayoutMounter:
 					part_mod.btrfs_subvols,
 					part_mod.mount_options,
 				)
+		# only without subvolumes: a manual layout can set both, and this one
+		# would install onto the top-level subvolume
 		elif part_mod.mountpoint:
 			target = self.target / part_mod.relative_mountpoint
 			mount_fs = (

@@ -76,12 +76,9 @@ def ping(hostname: str, timeout: int = 5) -> int:
 class DownloadTimer:
 	# Context manager for timing downloads with timeouts.
 	def __init__(self, timeout: int = 5) -> None:
-		# Args:
-		# timeout:
-		# The download timeout in seconds. The DownloadTimeoutError exception
-		# will be raised in the context after this many seconds.
 		self.time: float | None = None
 		self.start_time: float | None = None
+		# seconds, then DownloadTimeoutError is raised in the context
 		self.timeout = timeout
 		self.previous_handler: (
 			Callable[[int, FrameType | None], object]

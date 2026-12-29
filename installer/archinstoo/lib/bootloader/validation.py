@@ -93,12 +93,10 @@ def validate_bootloader(
 		if any(p.is_boot() for p in enc.partitions):
 			errors.append('Encrypted /boot is only supported with GRUB')
 
-	# When ESP is at /efi with no separate /boot (e.g. btrfs subvolumes),
-	# systemd-boot has no partition to find the kernel/initramfs;
-	# either UKI must be enabled or a separate /boot (XBOOTLDR) is needed
 	if (
 		bootloader == Bootloader.Systemd
 		and efi_partition
+		# /efi alone: nowhere to find the kernel/initramfs
 		and not boot_partition
 		and not bootloader_config.uki
 	):
@@ -107,23 +105,20 @@ def validate_bootloader(
 			'separate XBOOTLDR /boot partition'
 		)
 
-	# systemd-boot reads a separate /boot through EFI's SFSP (FAT only) and
-	# finds it by partition type GUID. bootctl verifies the GUID but never
-	# the filesystem, so an ext4 XBOOTLDR installs cleanly and then boots
-	# into an empty menu. A UKI is self-contained on the ESP, so bootctl is
-	# never told about the boot partition and neither rule applies.
 	if (
 		bootloader == Bootloader.Systemd
 		and boot_partition is not None
-		and not bootloader_config.uki
+		and not bootloader_config.uki  # a UKI sits on the ESP
 		and has_separate_boot(boot_partition, efi_partition)
 	):
 		if (
 			boot_partition.fs_type is None
+			# EFI reads FAT only and bootctl never checks: ext4 installs,
+			# then boots into an empty menu
 			or not boot_partition.fs_type.is_fat()
 		):
 			errors.append('systemd-boot requires a FAT /boot partition')
-		if not boot_partition.is_xbootldr():
+		if not boot_partition.is_xbootldr():  # found by partition type GUID
 			errors.append(
 				'A separate /boot for systemd-boot must be '
 				'marked XBOOTLDR'
@@ -157,14 +152,10 @@ def validate_bootloader(
 				'non-FAT boot partition'
 			)
 
-		# Nothing mounted at /boot means the kernels sit on the root
-		# filesystem, which limine cannot read (FAT12/16/32 and ISO9660 only).
-		# The old form asked `efi == boot and efi.mountpoint != /boot`, which
-		# is self-contradictory: get_boot_partition() matches on mountpoint
-		# == /boot, so that never fired.
 		if (
 			not bootloader_config.uki
 			and efi_partition is not None
+			# kernels on the root fs: limine reads only FAT and ISO9660
 			and boot_partition is None
 		):
 			errors.append(

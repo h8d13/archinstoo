@@ -29,10 +29,9 @@ class LocaleMenu(AbstractSubMenu[LocaleConfiguration]):
 		locale_conf: LocaleConfiguration,
 	) -> None:
 		self._locale_conf = locale_conf
-		# the keymap is usually already set when the menu opens (detected off
-		# the host, or carried in a config), so derive before the items are
-		# built from it rather than only when the keymap is picked here
 		if locale_conf.kb_layout and not locale_conf.xkb_layout:
+			# already set from the host or a config: derive before the items
+			# are built from it
 			self._apply_xkb_from_keymap(locale_conf.kb_layout)
 
 		menu_options = self._define_menu_options()
@@ -154,9 +153,7 @@ class LocaleMenu(AbstractSubMenu[LocaleConfiguration]):
 		additional_title: str | None = None,
 	) -> LocaleConfiguration:
 		super().run(additional_title=additional_title)
-		# If reset, return defaults instead of config with None fields
-		# Note: kb_layout can be None at runtime after reset
-		# despite type annotation
+		# None after a reset, despite the annotation
 		if getattr(self._locale_conf, 'kb_layout', None) is None:
 			return LocaleConfiguration.default(get_kb_layout())
 		return self._locale_conf
@@ -171,19 +168,17 @@ class LocaleMenu(AbstractSubMenu[LocaleConfiguration]):
 		return kb_lang
 
 	def _derive_xkb_layout(self, previous: str | None, keymap: str) -> None:
-		# console and graphical layouts are named differently ('uk' is 'gb',
-		# 'it2' is 'it'), so guessing the second one off the first is a trap.
-		# Pre-select it from the same table localectl converts with, and leave
-		# it editable. A layout the user picked is never overwritten: only one
-		# derived from the previous keymap, or none at all, gives way
 		layout_item = self._menu_item_group.find_by_key('xkb_layout')
 		variant_item = self._menu_item_group.find_by_key('xkb_variant')
 
 		if current := layout_item.value:
 			derived_before = xkb_from_keymap(previous) if previous else None
+			# picked by the user, never overwritten
 			if derived_before is None or current != derived_before[0]:
 				return
 
+		# not guessable from the keymap ('uk' is 'gb', 'it2' is 'it'):
+		# localectl's own table
 		layout, variant = self._apply_xkb_from_keymap(keymap)
 		layout_item.value = layout
 		variant_item.value = variant
@@ -225,13 +220,11 @@ class LocaleMenu(AbstractSubMenu[LocaleConfiguration]):
 	def _select_locale_lang(self, preset: str | None) -> str | None:
 		lang = select_locale_lang(preset)
 
-		# a language carries its own set of encodings, so a stale one (the
-		# UTF-8 default against an ISO-8859-15-only language like de_DE@euro)
-		# would name a locale.gen entry that does not exist. Fall to the
-		# language's own first choice instead of failing at install time.
 		if lang and lang != preset:
 			encodings = list_locale_encodings(lang)
 			enc_item = self._menu_item_group.find_by_key('sys_enc')
+			# per language: UTF-8 against the ISO-8859-15-only de_DE@euro
+			# names no locale.gen entry and fails at install time
 			if encodings and enc_item.value not in encodings:
 				enc_item.value = encodings[0]
 				self._locale_conf.sys_enc = encodings[0]

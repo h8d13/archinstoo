@@ -20,12 +20,10 @@ def parse(text: str) -> dict[str, set[str]]:
 
 
 def sync() -> dict[str, set[str]]:
-	# group -> members, from one `pacman -Sgg`. going through pacman rather than
-	# reading /var/lib/pacman/sync/*.db ourselves means the repos enabled in
-	# pacman.conf and a custom DBPath are honoured for free: a disabled-but-
-	# present db (core-testing, a local repo) would otherwise contribute members
-	# pacman would never install.
+	# group -> members
 	proc = subprocess.run(
+		# not sync/*.db: a disabled but present db would add members pacman
+		# never installs
 		['pacman', '-Sgg'],  # noqa: S607 - pacman from $PATH
 		capture_output=True,
 		text=True,

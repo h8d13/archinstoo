@@ -26,9 +26,6 @@ def jsonify(obj: object, safe: bool = True) -> Any:  # noqa: ANN401 - dynamic JS
 	if isinstance(obj, Enum):
 		return obj.value
 	if isinstance(obj, HasJson):
-		# json() is a friendly name for json-helper, it should return
-		# a dictionary representation of the object so that it can be
-		# processed by the json library.
 		return jsonify(obj.json(), safe)
 	if isinstance(obj, datetime | date):
 		return obj.isoformat()

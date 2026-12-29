@@ -38,10 +38,8 @@ class KeyFileGenerator:
 					self._disk_encryption.lvm_volumes
 				)
 			case EncryptionType.LVM_ON_LUKS:
-				# LvmOnLuks: the LUKS container holds an LVM PV, root is
-				# a volume inside it. The partition itself isn't "root",
-				# so _generate_entries can't detect it via
-				# is_root(). Handle it directly here.
+				# is_root() is false for the PV partition,
+				# _generate_entries misses it
 				if self._disk_encryption.auto_unlock_root:
 					for (
 						part_mod
@@ -100,9 +98,7 @@ class KeyFileGenerator:
 	def _create_root_keyfile(
 		self, luks_handler: Luks2, mapper_name: str = 'root'
 	) -> None:
-		# sd-encrypt standard path and add it as a LUKS
-		# key slot so the volume can be auto-unlocked from the initramfs.
-		# sd-encrypt auto-detects keys at /etc/cryptsetup-keys.d/<name>.key.
+		# sd-encrypt auto-detects /etc/cryptsetup-keys.d/<name>.key
 		kf_path = KEYFILE_DIR / f'{mapper_name}.key'
 		keyfile = self.target / kf_path.relative_to('/')
 

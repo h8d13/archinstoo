@@ -78,9 +78,7 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 
 	def _select_profiles(self, preset: list[Profile]) -> list[Profile]:
 		profiles = select_profiles(preset)
-		# skipping the list hands back the preset: re-seeding the greeter then
-		# would drop a deliberate pick for the profile default, and just
-		# entering the menu is enough to trigger it
+		# a skip hands back the preset: re-seeding would drop a picked greeter
 		changed = profiles != preset
 
 		if profiles:

@@ -47,9 +47,7 @@ def _boot_partition(
 	start = Size(1, Unit.MiB, sector_size)
 
 	if uefi:
-		# UEFI: ESP, mount at /efi for btrfs subvolumes so /boot stays in @.
-		# Limine is the exception: it reads FAT only, so leaving the kernels
-		# on the root filesystem makes them unreachable and it panics at boot.
+		# /boot stays in @, but Limine reads FAT only and would panic at boot
 		esp_at_efi = using_subvolumes and bootloader != Bootloader.Limine
 		mountpoint = Path('/efi') if esp_at_efi else Path('/boot')
 		partitions.append(
@@ -66,9 +64,8 @@ def _boot_partition(
 			)
 		)
 	else:
-		# BIOS+GPT: small ef02 partition for the stage that will not fit in the
-		# MBR gap. Only MBR leaves that gap, so both loaders need this on GPT:
-		# `limine bios-install` refuses a GPT device without one, same as grub
+		# only MBR leaves a gap for the stage, `limine bios-install` refuses GPT
+		# without ef02 too
 		if using_gpt and bootloader in {Bootloader.Grub, Bootloader.Limine}:
 			partitions.append(
 				PartitionModification(
@@ -242,9 +239,7 @@ def suggest_disk_layout(
 	if using_subvolumes:
 		root_partition.btrfs_subvols = get_default_btrfs_subvols()
 	elif using_home_partition:
-		# If we don't want to use subvolumes,
-		# But we want to be able to reuse data between re-installs..
-		# A second partition for /home would be nice if we have the space for it
+		# own /home partition: its data survives a re-install
 		home_start = root_partition.start + root_partition.length
 		home_length = available_space - home_start
 
