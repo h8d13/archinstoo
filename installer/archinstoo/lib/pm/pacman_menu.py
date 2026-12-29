@@ -175,7 +175,7 @@ class CustomMirrorServersList(ListManager[CustomServer]):
 		return preset if uri is None else CustomServer(uri)
 
 
-class PMenu(AbstractSubMenu[PacmanConfiguration]):
+class PacmanMenu(AbstractSubMenu[PacmanConfiguration]):
 	def __init__(
 		self,
 		preset: PacmanConfiguration | None = None,

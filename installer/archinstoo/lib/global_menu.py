@@ -31,7 +31,7 @@ from .menu.driver_select import select_driver, select_gfx_packages
 from .models.bootloader import Bootloader, BootloaderConfiguration
 from .output import FormattedOutput
 from .pm.config import PacmanConfig
-from .pm.mirrors import PMenu
+from .pm.pacman_menu import PacmanMenu
 from .pm.selectors import select_additional_packages, select_aur_packages
 from .profile.config import ProfileConfiguration
 from .profile.profile_menu import ProfileMenu
@@ -612,7 +612,7 @@ class GlobalMenu(AbstractMenu[None]):
 	def _pacman_configuration(
 		self, preset: PacmanConfiguration | None = None
 	) -> PacmanConfiguration:
-		pacman_configuration = PMenu(preset=preset).run()
+		pacman_configuration = PacmanMenu(preset=preset).run()
 
 		# the package list is keyed on nothing but the conf now, so any pass
 		# through this menu invalidates it
