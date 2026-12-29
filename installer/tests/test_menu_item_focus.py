@@ -16,21 +16,16 @@ def _group() -> MenuItemGroup:
 	)
 
 
-def test_focus_next_recovers_from_stale_focus() -> None:
+def test_focus_recovers_from_stale_focus() -> None:
 	group = _group()
-	group.focus_item = MenuItem('orphan', value='o')
+	orphan = MenuItem('orphan', value='o')
 
+	group.focus_item = orphan
 	group.focus_next()
-
 	assert group.focus_item is group.items[0]
 
-
-def test_focus_prev_recovers_from_stale_focus() -> None:
-	group = _group()
-	group.focus_item = MenuItem('orphan', value='o')
-
+	group.focus_item = orphan
 	group.focus_prev()
-
 	assert group.focus_item is group.items[-1]
 
 
