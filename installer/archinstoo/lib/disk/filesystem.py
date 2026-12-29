@@ -87,7 +87,7 @@ class FilesystemHandler:
 		device_handler: DeviceHandler | None = None,
 	) -> None:
 		self._disk_config = disk_config
-		self._enc_config = disk_config.disk_encryption
+		self._enc_config = disk_config.encryption
 		self._device_handler = device_handler or DeviceHandler()
 
 	def perform_filesystem_operations(self, show_countdown: bool = True) -> None:
@@ -129,7 +129,7 @@ class FilesystemHandler:
 				(mod.device_path for mod in active_mods),
 			)
 
-		if self._enc_config:
+		if self._enc_config.partitions:
 			self._device_handler.luks_check_mapper_names(
 				(
 					name
@@ -221,10 +221,7 @@ class FilesystemHandler:
 
 		for part_mod in create_or_modify_parts:
 			# partition will be encrypted
-			if (
-				self._enc_config is not None
-				and part_mod in self._enc_config.partitions
-			):
+			if part_mod in self._enc_config.partitions:
 				# GRUB has limited memory for argon2 decryption;
 				# use reduced pbkdf memory and iter time so
 				# GRUB can decrypt /boot
@@ -288,11 +285,7 @@ class FilesystemHandler:
 		if not self._disk_config.lvm_config:
 			return
 
-		if (
-			self._enc_config
-			and self._enc_config.encryption_type
-			!= EncryptionType.NO_ENCRYPTION
-		):
+		if self._enc_config.encryption_type != EncryptionType.NO_ENCRYPTION:
 			self._setup_lvm_encrypted(
 				self._disk_config.lvm_config,
 				self._enc_config,

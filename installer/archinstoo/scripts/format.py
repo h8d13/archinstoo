@@ -54,7 +54,6 @@ def perform_installation(
 	with Installer(
 		mountpoint,
 		disk_config,
-		kernels=config.kernels,
 		handler=handler,
 		device_handler=device_handler,
 	) as installation:
