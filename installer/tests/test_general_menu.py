@@ -18,3 +18,10 @@ def test_modes_that_hide_general_need_no_timezone() -> None:
 	menu = GlobalMenu(ArchConfig(), skip_boot=True, skip_auth=True)
 	menu.disable_all()
 	assert MISSING not in menu._missing_configs()
+
+
+def test_zram_is_on_without_opening_system() -> None:
+	config = ArchConfig()
+	GlobalMenu(config)
+	assert config.swap
+	assert config.swap.zram
