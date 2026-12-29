@@ -1,6 +1,5 @@
 import subprocess
 import time
-from functools import partial
 from typing import TYPE_CHECKING
 
 from archinstoo.lib.applications.application_handler import install_applications
@@ -29,14 +28,11 @@ from archinstoo.lib.output import debug, error, info
 from archinstoo.lib.pm.aur import run_grimoire_installation
 from archinstoo.lib.profile.profiles_handler import ProfileHandler
 from archinstoo.lib.tui import Tui
-from archinstoo.lib.tui.progress import run_steps
+from archinstoo.lib.tui.log_box import LogBox
 
 if TYPE_CHECKING:
-	from collections.abc import Iterator
-
 	from archinstoo.lib.args import ArchConfigHandler
 	from archinstoo.lib.cli import Arguments
-	from archinstoo.lib.tui.progress import Step
 
 
 def show_menu(config: ArchConfig, args: Arguments) -> None:
@@ -48,255 +44,6 @@ def show_menu(config: ArchConfig, args: Arguments) -> None:
 			global_menu.set_enabled('custom_commands', False)
 
 		global_menu.run(additional_title='- Guided mode')
-
-
-def install_steps(
-	installation: Installer,
-	handler: ArchConfigHandler,
-	profile_handler: ProfileHandler,
-) -> Iterator[Step]:
-	# the install in order: a label for --pretty and what it runs. Listed whole
-	# before the first one runs, so the conditions read the config alone
-	config = handler.config
-	args = handler.args
-	users = config.auth_config.users if config.auth_config else []
-	locale_config = config.locale_config
-	pre_mounted = (
-		config.disk_config is not None
-		and config.disk_config.config_type == DiskLayoutType.Pre_mount
-	)
-
-	# Mount all the drives to the desired mountpoint
-	if not pre_mounted:
-		yield 'Mounting the disks', installation.mount_ordered_layout
-	# checks services (ntp, keyring sync)
-	yield 'Checking time and keyring', installation.sanity_check
-
-	if (
-		not pre_mounted
-		and config.disk_config
-		and config.disk_config.disk_encryption
-	):
-		# generate encryption key files for the mounted luks devices
-		yield 'Disk encryption keys', installation.generate_key_files
-
-	if pacman_config := config.pacman_config:
-		yield (
-			'Mirrors',
-			partial(
-				installation.set_mirrors, pacman_config, on_target=False
-			),
-		)
-
-	if args.skip_base:
-		yield 'System settings', partial(_configure_shipped_base, installation)
-	else:
-		yield (
-			'Base system',
-			partial(
-				installation.minimal_installation,
-				mkinitcpio=not config.bootloader_config
-				or not config.bootloader_config.uki,
-				hostname=config.hostname,
-				locale_config=locale_config,
-				timezone=config.timezone,
-			),
-		)
-
-	# right after base: the target's cryptenroll and libfido2 do it, and
-	# the user is still watching for the touch prompt
-	if config.disk_config and config.disk_config.encryption.fido2_device:
-		yield 'FIDO2 token', installation.enroll_fido2
-
-	if pacman_config:
-		yield (
-			'Pacman config',
-			partial(
-				installation.set_mirrors, pacman_config, on_target=True
-			),
-		)
-
-	if config.swap and config.swap.enabled:
-		yield 'Swap', partial(installation.setup_swap, config.swap)
-
-	if config.sysctl and config.sysctl.enabled:
-		yield 'Sysctl', partial(installation.setup_sysctl, config.sysctl)
-
-	# Create users before applications i.e audio needs
-	# user(s) for pipewire config
-	if config.auth_config and users:
-		yield (
-			'Users',
-			partial(
-				installation.create_users,
-				users,
-				config.auth_config.privilege_escalation,
-			),
-		)
-		yield 'Shells', partial(install_shells, installation, users)
-
-	# Install applications before bootloader so kernel params (e.g.
-	# AppArmor LSM) are included
-	if app_config := config.app_config:
-		yield (
-			'Applications',
-			partial(
-				install_applications,
-				installation,
-				app_config,
-				users if config.auth_config else None,
-			),
-		)
-
-	# before the bootloader: grub-btrfs ships
-	# /etc/grub.d/41_snapshots-btrfs, and grub-mkconfig only runs once, so
-	# the snapshots submenu is in grub.cfg from the first boot (and in every
-	# rolled-back grub.cfg)
-	boot_config = config.bootloader_config
-	if config.disk_config and config.disk_config.btrfs_snapshot_type():
-		yield (
-			'Snapshots',
-			partial(
-				installation.setup_btrfs_snapshot,
-				boot_config.bootloader if boot_config else None,
-			),
-		)
-
-	if boot_config and boot_config.bootloader:
-		yield 'Bootloader', partial(installation.add_bootloader, boot_config)
-
-	# If user selected to copy the current ISO network configuration
-	# Perform a copy of the config
-	if network_config := config.network_config:
-		yield (
-			'Network',
-			partial(
-				install_network_config,
-				network_config,
-				installation,
-				config.profile_config,
-			),
-		)
-
-	# note we add these before profiles as they might affect vulkan-driver
-	if config.kernel_headers and not args.skip_base:
-		headers = [f'{kernel}-headers' for kernel in config.kernels]
-		yield (
-			'Kernel headers',
-			partial(installation.add_additional_packages, headers),
-		)
-
-	# before the profiles, as some desktops need the driver to satisfy deps
-	# (vulkan-driver virtual group). Independent of them too: a headless box
-	# picks a driver and never selects a profile.
-	if config.gfx_driver:
-		yield (
-			'Graphics driver',
-			partial(
-				profile_handler.install_gfx_driver,
-				installation,
-				config.gfx_driver,
-				config.gfx_packages,
-			),
-		)
-
-	if profile_config := config.profile_config:
-		yield (
-			'Profile',
-			partial(
-				profile_handler.install_profile_config,
-				installation,
-				profile_config,
-			),
-		)
-
-		# Set graphical keyboard config (Xorg + Wayland) for
-		# any graphical profile
-		if (
-			profile_config.profiles
-			and profile_config.display_servers()
-			and locale_config
-		):
-			yield (
-				'Keyboard',
-				partial(installation.set_keyboard, locale_config),
-			)
-
-		yield (
-			'Profile setup',
-			partial(
-				profile_handler.provision_profiles,
-				installation,
-				profile_config,
-				users,
-			),
-		)
-
-	if config.packages:
-		yield (
-			'Additional packages',
-			partial(installation.add_additional_packages, config.packages),
-		)
-
-	if config.ntp:
-		yield (
-			'Time sync',
-			partial(installation.enable_service, 'systemd-timesyncd'),
-		)
-
-	if accessibility_tools_in_use():
-		yield 'Accessibility', partial(installation.enable_service, 'espeakup')
-
-	if config.auth_config and config.auth_config.root_enc_password:
-		root_user = User('root', config.auth_config.root_enc_password, False)
-		yield (
-			'Root password',
-			partial(installation.set_user_password, root_user),
-		)
-
-		if config.auth_config.lock_root_account:
-			yield 'Root account', installation.lock_root_account
-
-	# We run the next defs last because they might depend on anything above
-	if config.aur_packages and config.auth_config:
-		yield (
-			'AUR packages',
-			partial(
-				run_grimoire_installation,
-				config.aur_packages,
-				installation,
-				config.auth_config,
-			),
-		)
-
-	# If the user provided a list of services to be enabled
-	# This might include system wide services or user specific
-	if services := config.services:
-		yield (
-			'Services',
-			partial(installation.enable_services_from_config, services),
-		)
-
-	# If the user provided custom commands to be run post-installation
-	if args.advanced and (cc := config.custom_commands):
-		yield (
-			'Custom commands',
-			partial(run_custom_user_commands, installation, cc),
-		)
-
-	if not args.skip_fstab:
-		yield 'Fstab', installation.genfstab
-
-
-def _configure_shipped_base(installation: Installer) -> None:
-	# the target ships base, kernel and initramfs: settings only
-	config = installation.handler.config
-	if config.locale_config:
-		installation.set_vconsole(config.locale_config)
-	installation.configure_system(
-		config.hostname, config.locale_config, config.timezone
-	)
-	installation.set_helper_flag('base', True)
 
 
 def perform_installation(
@@ -318,18 +65,170 @@ def perform_installation(
 		return
 
 	disk_config = config.disk_config
+	run_mkinitcpio = (
+		not config.bootloader_config or not config.bootloader_config.uki
+	)
+	locale_config = config.locale_config
 	mountpoint = disk_config.mountpoint or args.mountpoint
 
-	with Installer(
-		mountpoint,
-		disk_config,
-		handler=handler,
-		device_handler=device_handler,
-	) as installation:
-		steps = list(install_steps(installation, handler, profile_handler))
-		run_steps(steps, args.pretty)
+	with (
+		LogBox(args.pretty) as log_box,
+		Installer(
+			mountpoint,
+			disk_config,
+			handler=handler,
+			device_handler=device_handler,
+		) as installation,
+	):
+		# Mount all the drives to the desired mountpoint
+		if disk_config.config_type != DiskLayoutType.Pre_mount:
+			installation.mount_ordered_layout()
+		# checks services (ntp, keyring sync)
+		installation.sanity_check()
+
+		if disk_config.config_type != DiskLayoutType.Pre_mount:
+			# generate encryption key files for the mounted luks devices
+			installation.generate_key_files()
+
+		if pacman_config := config.pacman_config:
+			installation.set_mirrors(pacman_config, on_target=False)
+
+		if args.skip_base:
+			# the target ships base, kernel and initramfs: settings only
+			if locale_config:
+				installation.set_vconsole(locale_config)
+			installation.configure_system(
+				config.hostname, locale_config, config.timezone
+			)
+			installation.set_helper_flag('base', True)
+		else:
+			installation.minimal_installation(
+				mkinitcpio=run_mkinitcpio,
+				hostname=config.hostname,
+				locale_config=locale_config,
+				timezone=config.timezone,
+			)
+
+		# right after base: the target's cryptenroll and libfido2 do it, and
+		# the user is still watching for the touch prompt
+		installation.enroll_fido2()
+
+		if pacman_config := config.pacman_config:
+			installation.set_mirrors(pacman_config, on_target=True)
+
+		if config.swap and config.swap.enabled:
+			installation.setup_swap(config.swap)
+
+		if config.sysctl and config.sysctl.enabled:
+			installation.setup_sysctl(config.sysctl)
+
+		# Create users before applications i.e audio needs
+		# user(s) for pipewire config
+		if config.auth_config and config.auth_config.users:
+			installation.create_users(
+				config.auth_config.users,
+				config.auth_config.privilege_escalation,
+			)
+			install_shells(installation, config.auth_config.users)
+
+		# Install applications before bootloader so kernel params (e.g.
+		# AppArmor LSM) are included
+		if app_config := config.app_config:
+			users = config.auth_config.users if config.auth_config else None
+			install_applications(installation, app_config, users)
+
+		# before the bootloader: grub-btrfs ships
+		# /etc/grub.d/41_snapshots-btrfs, and grub-mkconfig only runs once, so
+		# the snapshots submenu is in grub.cfg from the first boot (and in every
+		# rolled-back grub.cfg)
+		boot_config = config.bootloader_config
+		installation.setup_btrfs_snapshot(
+			boot_config.bootloader if boot_config else None
+		)
+
+		if boot_config:
+			installation.add_bootloader(boot_config)
+
+		# If user selected to copy the current ISO network configuration
+		# Perform a copy of the config
+		if network_config := config.network_config:
+			install_network_config(
+				network_config,
+				installation,
+				config.profile_config,
+			)
+
+		# note we add these before profiles as they might affect vulkan-driver
+		if config.kernel_headers and not args.skip_base:
+			headers = [f'{kernel}-headers' for kernel in config.kernels]
+			installation.add_additional_packages(headers)
+
+		# before the profiles, as some desktops need the driver to satisfy deps
+		# (vulkan-driver virtual group). Independent of them too: a headless box
+		# picks a driver and never selects a profile.
+		if config.gfx_driver:
+			profile_handler.install_gfx_driver(
+				installation, config.gfx_driver, config.gfx_packages
+			)
+
+		if profile_config := config.profile_config:
+			profile_handler.install_profile_config(
+				installation, profile_config
+			)
+
+			# Set graphical keyboard config (Xorg + Wayland) for
+			# any graphical profile
+			if (
+				profile_config.profiles
+				and profile_config.display_servers()
+				and locale_config
+			):
+				installation.set_keyboard(locale_config)
+
+			profile_handler.provision_profiles(
+				installation,
+				profile_config,
+				config.auth_config.users if config.auth_config else [],
+			)
+
+		if config.packages:
+			installation.add_additional_packages(config.packages)
+
+		if config.ntp:
+			installation.enable_service('systemd-timesyncd')
+
+		if accessibility_tools_in_use():
+			installation.enable_service('espeakup')
+
+		if config.auth_config and config.auth_config.root_enc_password:
+			root_user = User(
+				'root', config.auth_config.root_enc_password, False
+			)
+			installation.set_user_password(root_user)
+
+			if config.auth_config.lock_root_account:
+				installation.lock_root_account()
+
+		# We run the next defs last because they might depend on anything above
+		if config.aur_packages and config.auth_config:
+			run_grimoire_installation(
+				config.aur_packages, installation, config.auth_config
+			)
+
+		# If the user provided a list of services to be enabled
+		# This might include system wide services or user specific
+		if services := config.services:
+			installation.enable_services_from_config(services)
+
+		# If the user provided custom commands to be run post-installation
+		if args.advanced and (cc := config.custom_commands):
+			run_custom_user_commands(installation, cc)
+
+		if not args.skip_fstab:
+			installation.genfstab()
 
 		debug(f'Disk states after installing:\n{disk_layouts()}')
+		log_box.close()
 
 		if args.silent:
 			# nobody to pick an action, and rebooting here would cut the

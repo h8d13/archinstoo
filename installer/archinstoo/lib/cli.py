@@ -166,7 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
 		'--pretty',
 		action='store_true',
 		default=False,
-		help='Shows a progress bar in place of the install log (guided)',
+		help='Shows the install log in a box under the logo (guided)',
 	)
 	parser.add_argument(
 		'--version',

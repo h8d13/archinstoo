@@ -12,7 +12,6 @@ from archinstoo.lib.chroot import drop_to_shell
 from archinstoo.lib.command import SysCommand
 from archinstoo.lib.exceptions import RequirementError
 from archinstoo.lib.output import debug, error, info, logger, warn
-from archinstoo.lib.tui.progress import ProgressBar
 from archinstoo.lib.utils.host import Host
 from archinstoo.lib.utils.net import fetch_data_from_url
 from archinstoo.lib.utils.paths import LPath
@@ -235,9 +234,8 @@ class Pacman:
 
 	def _wants_retry(self) -> bool:
 		# no shell to fix it in: ask again rather than retry unchanged
-		with ProgressBar.suspended():
-			while (choice := _choose()) == 'shell' and not self._shell():
-				pass
+		while (choice := _choose()) == 'shell' and not self._shell():
+			pass
 		return choice != 'exit'
 
 	def _shell(self) -> bool:

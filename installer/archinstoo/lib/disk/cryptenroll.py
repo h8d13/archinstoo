@@ -5,7 +5,6 @@ from archinstoo.lib.chroot import run_attached
 from archinstoo.lib.disk.luks import KEYFILE_DIR
 from archinstoo.lib.models.device import DiskEncryption, EncryptionType
 from archinstoo.lib.output import info, warn
-from archinstoo.lib.tui.progress import ProgressBar
 from archinstoo.lib.utils.env import Env
 
 if TYPE_CHECKING:
@@ -45,12 +44,7 @@ def enroll_fido2(target: Path, enc: DiskEncryption) -> None:
 		warn('FIDO2 enrollment skipped: no encrypted devices in this layout')
 		return
 
-	with (
-		ProgressBar.suspended(),
-		_bootstrap_key(
-			target, '.fido2-bootstrap.key', password.plaintext
-		) as key,
-	):
+	with _bootstrap_key(target, '.fido2-bootstrap.key', password.plaintext) as key:
 		# inherited by cryptenroll below: keep PIN/touch prompts plain text
 		Env.put_value('SYSTEMD_EMOJI', '0')
 
