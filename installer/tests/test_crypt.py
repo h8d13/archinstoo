@@ -60,11 +60,14 @@ def test_spec_vectors(password: str, salt: str, rounds: int, expected: str) -> N
 	assert sha512_crypt(password.encode(), salt, rounds) == expected
 
 
-def test_random_salt_shape() -> None:
-	setting, salt, digest = sha512_crypt(b'hunter2').rsplit('$', 2)
-	assert setting == '$6'
+def test_salt_is_random_and_stored_in_the_hash() -> None:
+	first, second = sha512_crypt(b'hunter2'), sha512_crypt(b'hunter2')
+	assert first != second
+
+	_, setting, salt, _ = first.split('$')
+	assert setting == '6'
 	assert len(salt) == 16
-	assert len(digest) == 86
+	assert sha512_crypt(b'hunter2', salt) == first
 
 
 def test_matches_host_libc_crypt() -> None:

@@ -1,9 +1,15 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from archinstoo.lib.disk import utils
+from archinstoo.lib.disk.mount import LayoutMounter
 from archinstoo.lib.models.device import (
 	BootMountOption,
+	DiskEncryption,
+	DiskLayoutConfiguration,
+	DiskLayoutType,
 	FilesystemType,
 	ModificationStatus,
 	PartitionFlag,
@@ -104,3 +110,34 @@ def test_configured_mask_value_kept() -> None:
 	options = harden_boot_options(part, ['fmask=0022'])
 	assert 'fmask=0022' in options
 	assert 'fmask=0177' not in options
+
+
+@pytest.mark.parametrize('encrypted', [False, True])
+def test_mount_gets_the_hardened_options(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encrypted: bool
+) -> None:
+	ran: list[list[str]] = []
+	monkeypatch.setattr(utils, 'SysCommand', ran.append)
+	monkeypatch.setattr(
+		utils, 'get_lsblk_info', lambda _: SimpleNamespace(mountpoints=[])
+	)
+	boot = _part('/boot', FilesystemType.EXT4)
+	boot.dev_path = Path('/dev/vda1')
+	mapper = Path('/dev/mapper/boot')
+	mounter = LayoutMounter(
+		tmp_path,
+		DiskLayoutConfiguration(DiskLayoutType.Manual),
+		DiskEncryption(),
+	)
+
+	if encrypted:
+		luks = SimpleNamespace(mapper_dev=mapper)
+		mounter._mount_luks_partition(boot, luks)  # type: ignore[arg-type]
+	else:
+		mounter._mount_partition(boot)
+
+	dev = str(mapper if encrypted else boot.dev_path)
+	options = ','.join(HARDENED)
+	assert ran == [
+		['mount', '-o', options, '-t', 'ext4', dev, str(tmp_path / 'boot')]
+	]

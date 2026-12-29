@@ -66,8 +66,12 @@ def _part(start: Size, length: Size) -> PartitionModification:
 	],
 )
 def test_partition_rejects_an_unaddressable_mbr_layout(
-	wipe: bool, default: PartitionTable
+	monkeypatch: pytest.MonkeyPatch, wipe: bool, default: PartitionTable
 ) -> None:
+	# __init__ scans the host's real disks
+	handler = DeviceHandler.__new__(DeviceHandler)
+	wiped: list[BDevice] = []
+	monkeypatch.setattr(handler, 'wipe_dev', wiped.append)
 	device = _device(Size(4, Unit.TiB, S512), S512, table=PartitionTable.MBR)
 	mod = DeviceModification(
 		device=device,
@@ -77,7 +81,8 @@ def test_partition_rejects_an_unaddressable_mbr_layout(
 	)
 
 	with pytest.raises(DiskError, match='ends past what msdos can address'):
-		DeviceHandler._validate_addressable(mod, default)
+		handler.partition(mod, default)
+	assert wiped == []
 
 
 def test_partition_accepts_the_same_layout_on_gpt() -> None:

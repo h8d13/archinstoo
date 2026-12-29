@@ -3,10 +3,12 @@
 # boots must keep rootflags or it would land on the top level
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from archinstoo.lib.bootloader.install import BootloaderInstaller
+from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.device import (
 	BtrfsOptions,
@@ -16,6 +18,7 @@ from archinstoo.lib.models.device import (
 	DiskLayoutType,
 	FilesystemType,
 	ModificationStatus,
+	PartitionFlag,
 	PartitionModification,
 	PartitionType,
 	SectorSize,
@@ -88,15 +91,42 @@ def test_no_snapshots_off_the_default_layout(config_type: DiskLayoutType) -> Non
 	assert not config.snapper_rollback(Bootloader.Systemd)
 
 
-@pytest.mark.parametrize('pinned', [True, False])
-def test_rootflags_follow_the_pin(pinned: bool) -> None:
-	inst = BootloaderInstaller.__new__(BootloaderInstaller)
-	inst._enc = DiskEncryption()
-	inst._zram = False
-	inst._extra_params = []
-	inst._pin_root_subvol = pinned
+@pytest.mark.parametrize(
+	('snapshot', 'pinned'),
+	[(SnapshotType.Snapper, False), (SnapshotType.Timeshift, True), (None, True)],
+)
+def test_boot_entry_leaves_the_root_unpinned_for_snapper(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	snapshot: SnapshotType | None,
+	pinned: bool,
+) -> None:
+	monkeypatch.setattr(SysInfo, 'has_uefi', staticmethod(lambda: True))
+	esp = _root()
+	esp.btrfs_subvols = []
+	esp.mountpoint = Path('/boot')
+	esp.fs_type = FilesystemType.FAT32
+	esp.flags = [PartitionFlag.ESP]
+	config = _config(snapshot)
+	config.device_modifications[0].partitions.append(esp)
+	installation = SimpleNamespace(
+		target=tmp_path,
+		kernels=['linux'],
+		pacman=SimpleNamespace(strap=lambda _: None),
+		arch_chroot=lambda *_, **__: None,
+		mkinitcpio=None,
+	)
 
-	params = inst._get_kernel_params(_root())
+	BootloaderInstaller(
+		installation,  # type: ignore[arg-type]
+		config,
+		DiskEncryption(),
+		[],
+		zram_enabled=False,
+	).install(Bootloader.Systemd, removable=True)
 
-	assert ('rootflags=subvol=@' in params) is pinned
-	assert 'rw' in params
+	entry = (tmp_path / 'boot/loader/entries/arch_linux.conf').read_text()
+	rootflags = 'rootflags=subvol=@ ' if pinned else ''
+	assert entry.splitlines()[-1] == (
+		f'options root=PARTUUID=abcd-part {rootflags}rw rootfstype=btrfs'
+	)

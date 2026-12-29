@@ -7,8 +7,10 @@ from archinstoo.lib.bootloader.validation import validate_bootloader
 from archinstoo.lib.models.bootloader import Bootloader, BootloaderConfiguration
 from archinstoo.lib.models.device import (
 	DeviceModification,
+	DiskEncryption,
 	DiskLayoutConfiguration,
 	DiskLayoutType,
+	EncryptionType,
 	FilesystemType,
 	LvmConfiguration,
 	LvmLayoutType,
@@ -59,6 +61,7 @@ def _part(
 
 
 ESP_EFI = _part('/efi', '/dev/vda1', FilesystemType.FAT32, [PartitionFlag.ESP])
+ESP_EXT4 = _part('/efi', '/dev/vda1', FilesystemType.EXT4, [PartitionFlag.ESP])
 ESP_BOOT = _part(
 	'/boot',
 	'/dev/vda1',
@@ -115,6 +118,17 @@ def test_uefi_layout_accepted(
 @pytest.mark.parametrize(
 	('bootloader', 'parts', 'error'),
 	[
+		(
+			Bootloader.Grub,
+			[ESP_EXT4, ROOT_BTRFS],
+			'ESP must be formatted as a FAT filesystem',
+		),
+		(Bootloader.Grub, [ESP_EFI], 'Root partition not found'),
+		(
+			Bootloader.Grub,
+			[ROOT_BTRFS],
+			'EFI system partition (ESP) not found',
+		),
 		# row K: BOOT sets the ESP type GUID, bootctl demands XBOOTLDR and
 		# the install dies after pacstrap
 		(
@@ -151,6 +165,28 @@ def test_uefi_layout_rejected(
 	bootloader: Bootloader, parts: list[PartitionModification], error: str
 ) -> None:
 	assert any(error in e for e in _errors(bootloader, parts))
+
+
+@pytest.mark.parametrize('bootloader', list(Bootloader))
+def test_encrypted_boot_needs_grub(bootloader: Bootloader) -> None:
+	disk_config = DiskLayoutConfiguration(
+		config_type=DiskLayoutType.Manual,
+		device_modifications=[
+			DeviceModification(
+				device=None,  # type: ignore[arg-type]
+				wipe=True,
+				partitions=[ESP_EFI, BOOT_FLAGGED, ROOT_BTRFS],
+			)
+		],
+		disk_encryption=DiskEncryption(
+			EncryptionType.LUKS, partitions=[BOOT_FLAGGED, ROOT_BTRFS]
+		),
+	)
+	errors = validate_bootloader(
+		BootloaderConfiguration(bootloader), disk_config, uefi=True
+	)
+	rejected = 'Encrypted /boot is only supported with GRUB' in errors
+	assert rejected is (bootloader != Bootloader.Grub)
 
 
 def test_lvm_root_volume_accepted() -> None:

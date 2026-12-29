@@ -1,22 +1,129 @@
+from pathlib import Path
+
 import pytest
 
 from archinstoo.lib import hardware
 from archinstoo.lib.kernel.initramfs import Initramfs
-from archinstoo.lib.models.packages import LVM
+from archinstoo.lib.models.device import (
+	DeviceModification,
+	DiskEncryption,
+	DiskLayoutConfiguration,
+	DiskLayoutType,
+	EncryptionType,
+	FilesystemType,
+	LvmConfiguration,
+	LvmLayoutType,
+	LvmVolume,
+	LvmVolumeGroup,
+	ModificationStatus,
+	PartitionModification,
+	PartitionType,
+	SectorSize,
+	Size,
+	Unit,
+)
+
+SECTOR = SectorSize(512, Unit.B)
+# the lines the mkinitcpio package ships, comments and all
+STOCK_CONF = """\
+# vim:set ft=sh:
+MODULES=()
+BINARIES=()
+FILES=()
+#    HOOKS=(base)
+HOOKS=(base udev autodetect modconf block filesystems keyboard fsck)
+#COMPRESSION="zstd"
+"""
 
 
-def _order(hooks: list[str], *names: str) -> list[int]:
-	return [hooks.index(n) for n in names]
+def _layout(
+	encryption: EncryptionType | None, lvm: bool, raid: bool
+) -> DiskLayoutConfiguration:
+	part = PartitionModification(
+		status=ModificationStatus.CREATE,
+		type=PartitionType.PRIMARY,
+		start=Size(1, Unit.MiB, SECTOR),
+		length=Size(1, Unit.GiB, SECTOR),
+		mountpoint=None if lvm else Path('/'),
+		fs_type=FilesystemType.EXT4,
+		on_raid=raid,
+	)
+	root = LvmVolume(
+		ModificationStatus.CREATE,
+		'root',
+		FilesystemType.EXT4,
+		Size(1, Unit.GiB, SECTOR),
+		Path('/'),
+	)
+	return DiskLayoutConfiguration(
+		config_type=DiskLayoutType.Manual,
+		device_modifications=[
+			DeviceModification(device=None, wipe=True, partitions=[part])  # type: ignore[arg-type]
+		],
+		lvm_config=LvmConfiguration(
+			LvmLayoutType.Default, [LvmVolumeGroup('vg', [part], [root])]
+		)
+		if lvm
+		else None,
+		disk_encryption=DiskEncryption(
+			encryption, partitions=[part], lvm_volumes=[root]
+		)
+		if encryption
+		else None,
+	)
 
 
-def test_encrypt_lands_between_block_and_filesystems() -> None:
+@pytest.mark.parametrize(
+	('encryption', 'lvm', 'raid', 'between'),
+	[
+		(None, False, False, 'block filesystems'),
+		(EncryptionType.LUKS, False, False, 'block sd-encrypt filesystems'),
+		# https://wiki.archlinux.org/title/Dm-crypt/Encrypting_an_entire_system#Configuring_mkinitcpio_3
+		# the volume group needs its device online before lvm2 activates it
+		(None, True, False, 'block lvm2 filesystems'),
+		(
+			EncryptionType.LVM_ON_LUKS,
+			True,
+			False,
+			'block sd-encrypt lvm2 filesystems',
+		),
+		(
+			EncryptionType.LUKS_ON_LVM,
+			True,
+			False,
+			'block sd-encrypt lvm2 filesystems',
+		),
+		(None, False, True, 'block mdadm_udev filesystems'),
+		# sd-encrypt cannot open a container on an array not yet assembled
+		(
+			EncryptionType.LUKS,
+			False,
+			True,
+			'block mdadm_udev sd-encrypt filesystems',
+		),
+	],
+)
+def test_layout_hooks_land_in_mkinitcpio_conf(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	encryption: EncryptionType | None,
+	lvm: bool,
+	raid: bool,
+	between: str,
+) -> None:
+	monkeypatch.setattr(hardware.SysInfo, 'arch', staticmethod(lambda: 'x86_64'))
+	conf = tmp_path / 'etc/mkinitcpio.conf'
+	conf.parent.mkdir()
+	conf.write_text(STOCK_CONF)
+
 	initramfs = Initramfs()
-	initramfs.add_encrypt()
-	initramfs.add_encrypt()  # second layout pass must not stack the hook
+	initramfs.add_layout(_layout(encryption, lvm, raid))
+	initramfs.write_conf(tmp_path)
 
-	assert initramfs.hooks.count('sd-encrypt') == 1
-	assert _order(initramfs.hooks, 'block', 'sd-encrypt', 'filesystems') == sorted(
-		_order(initramfs.hooks, 'block', 'sd-encrypt', 'filesystems')
+	assert conf.read_text() == STOCK_CONF.replace(
+		'HOOKS=(base udev autodetect modconf block filesystems keyboard fsck)',
+		'HOOKS=(base systemd autodetect microcode modconf kms keyboard '
+		f'sd-vconsole {between} fsck)',
 	)
 
 
@@ -27,34 +134,3 @@ def test_microcode_hook_only_where_it_applies(
 	monkeypatch.setattr(hardware.SysInfo, 'arch', staticmethod(lambda: arch))
 
 	assert ('microcode' in Initramfs().hooks) is present
-
-
-def test_lvm_hook_sits_between_block_and_filesystems() -> None:
-	# https://wiki.archlinux.org/title/Dm-crypt/Encrypting_an_entire_system#Configuring_mkinitcpio_3
-	# block sd-encrypt lvm2 filesystems: the volume group needs its
-	# device online before lvm2 can activate it
-	initramfs = Initramfs()
-	initramfs.add_lvm()
-	initramfs.add_encrypt(before=LVM)
-
-	assert initramfs.hooks.index('block') < initramfs.hooks.index('sd-encrypt')
-	assert initramfs.hooks.index('sd-encrypt') < initramfs.hooks.index(LVM)
-	assert initramfs.hooks.index(LVM) < initramfs.hooks.index('filesystems')
-
-
-# A LUKS root on an md array needs both hooks, and mdadm_udev has to run first:
-# sd-encrypt cannot open a container on an array that is not assembled yet.
-@pytest.mark.parametrize('encrypt_first', [True, False])
-def test_raid_hook_precedes_encrypt_either_order(encrypt_first: bool) -> None:
-	initramfs = Initramfs()
-	calls = [initramfs.add_encrypt, initramfs.add_raid]
-
-	for call in calls if encrypt_first else reversed(calls):
-		call()
-	initramfs.add_raid()  # second layout pass must not stack the hook
-
-	assert initramfs.hooks.count('mdadm_udev') == 1
-	expected = _order(
-		initramfs.hooks, 'block', 'mdadm_udev', 'sd-encrypt', 'filesystems'
-	)
-	assert expected == sorted(expected)
