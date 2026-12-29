@@ -625,7 +625,7 @@ def _literals(
 
 def _installed_literals() -> dict[str, set[str]]:
 	# every package name the package installs outright, anywhere: handed to
-	# add_additional_packages/strap, appended to _base_packages, or returned as
+	# add_additional_packages/strap, appended to a `packages` list, or returned as
 	# a literal list from a *_packages property. A list constant passed by its
 	# bare name counts, whichever module holds it. Anything computed (a splice,
 	# a sum, an f-string, an enum lookup) drops out
@@ -659,8 +659,8 @@ def _installed_literals() -> dict[str, set[str]]:
 					'strap',
 				} or (
 					node.func.attr in {'append', 'extend'}
-					and getattr(node.func.value, 'attr', '')
-					== '_base_packages'
+					and getattr(node.func.value, 'id', '')
+					== 'packages'
 				)
 				if installs:
 					for arg in node.args:
