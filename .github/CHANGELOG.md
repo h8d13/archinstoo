@@ -7,6 +7,13 @@ Historical changes/commits before I went rogue:
 > This means that its always labeled as "Alpha" and recommend latest.
 > Simply because of the true evolving state of Arch-based systems.
 
+## 0.1.19-1
+
+	- Code moves, no behaviour change intended
+		- the kernel headers prompt sits in `kernel/selectors.py`
+		  with the other kernel pickers
+		- `interactions/` drops re-exports nothing imported
+
 ## 0.1.19-0
 
 	- `--pretty` (#348): the install log in a box under the logo,
