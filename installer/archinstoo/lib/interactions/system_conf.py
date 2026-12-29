@@ -9,6 +9,7 @@ from archinstoo.lib.models.firmware import (
 )
 from archinstoo.lib.tui.curses_menu import SelectMenu
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
+from archinstoo.lib.tui.prompts import prompt_choices
 from archinstoo.lib.tui.result import ResultType
 from archinstoo.lib.tui.types import Alignment, FrameProperties
 
@@ -71,26 +72,12 @@ def select_firmware(
 	vendor_group = MenuItemGroup(
 		[MenuItem(v.value, value=v) for v in choices], sort_items=True
 	)
-	vendor_group.set_selected_by_value(kept)
-
-	vendor_result = SelectMenu[FirmwareVendor](
+	vendors = prompt_choices(
 		vendor_group,
+		kept,
 		header=vendor_header + '\n',
-		allow_skip=True,
+		frame=title,
 		allow_reset=True,
-		alignment=Alignment.CENTER,
-		frame=FrameProperties.min(title),
-		multi=True,
-	).run()
-
-	match vendor_result.type_:
-		case ResultType.Skip:
-			vendors = kept
-		case ResultType.Selection:
-			vendors = vendor_result.get_values()
-		case ResultType.Reset:
-			vendors = []
-		case _:
-			assert_never(vendor_result.type_)
+	)
 
 	return FirmwareConfiguration(firmware_type=firmware_type, vendors=vendors)
