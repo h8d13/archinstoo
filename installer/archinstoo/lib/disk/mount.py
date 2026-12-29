@@ -26,31 +26,30 @@ class LayoutMounter:
 	) -> None:
 		self.target = target
 		self._disk_config = disk_config
-		self._disk_encryption = disk_config.encryption
 		self._fstab_entries: list[str] = []
 
 	def mount(self) -> list[str]:
 		# returns the fstab entries the layout needs beyond its mounts (swap)
 		luks_handlers: dict[PartitionModification | LvmVolume, Luks2] = {}
 
-		match self._disk_encryption.encryption_type:
+		match self._disk_config.encryption.encryption_type:
 			case EncryptionType.NO_ENCRYPTION:
 				self._import_lvm()
 				self._mount_lvm_layout()
 			case EncryptionType.LUKS:
 				luks_handlers = self._prepare_luks_partitions(
-					self._disk_encryption.partitions
+					self._disk_config.encryption.partitions
 				)
 			case EncryptionType.LVM_ON_LUKS:
 				luks_handlers = self._prepare_luks_partitions(
-					self._disk_encryption.partitions
+					self._disk_config.encryption.partitions
 				)
 				self._import_lvm()
 				self._mount_lvm_layout(luks_handlers)
 			case EncryptionType.LUKS_ON_LVM:
 				self._import_lvm()
 				luks_handlers = self._prepare_luks_lvm(
-					self._disk_encryption.lvm_volumes
+					self._disk_config.encryption.lvm_volumes
 				)
 				self._mount_lvm_layout(luks_handlers)
 
@@ -138,7 +137,7 @@ class LayoutMounter:
 			part_mod: unlock_luks2_dev(
 				part_mod.dev_path,
 				part_mod.mapper_name,
-				self._disk_encryption.encryption_password,
+				self._disk_config.encryption.encryption_password,
 			)
 			for part_mod in partitions
 			if part_mod.mapper_name and part_mod.dev_path
@@ -165,7 +164,7 @@ class LayoutMounter:
 			vol: unlock_luks2_dev(
 				vol.dev_path,
 				vol.mapper_name,
-				self._disk_encryption.encryption_password,
+				self._disk_config.encryption.encryption_password,
 			)
 			for vol in lvm_volumes
 			if vol.mapper_name and vol.dev_path

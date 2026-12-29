@@ -70,21 +70,20 @@ def teardown_layout(
 		for vg in lvm_cfg.vol_groups:
 			device_handler.lvm_vg_deactivate(vg.name)
 
-	enc = disk_config.encryption
-	match enc.encryption_type:
+	match disk_config.encryption.encryption_type:
 		case EncryptionType.LUKS_ON_LVM:
 			# LUKS sits on top of LVs, close LUKS first,
 			# then deactivate VGs.
-			for vol in enc.lvm_volumes:
+			for vol in disk_config.encryption.lvm_volumes:
 				close_luks(vol.dev_path, vol.mapper_name)
 			_deactivate_vgs()
 		case EncryptionType.LVM_ON_LUKS:
 			# VGs sit on LUKS PV, deactivate VGs first, then close LUKS.
 			_deactivate_vgs()
-			for part in enc.partitions:
+			for part in disk_config.encryption.partitions:
 				close_luks(part.dev_path, part.mapper_name)
 		case EncryptionType.LUKS:
-			for part in enc.partitions:
+			for part in disk_config.encryption.partitions:
 				close_luks(part.dev_path, part.mapper_name)
 		case EncryptionType.NO_ENCRYPTION:
 			_deactivate_vgs()
