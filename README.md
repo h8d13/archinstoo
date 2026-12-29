@@ -73,8 +73,6 @@ python -m archinstoo [args] # try -h or --help
 
 ### 5. Enjoy your new system(s)
 
-<img width="1278" height="800" alt="Screenshot_20260608_165700" src="https://github.com/user-attachments/assets/3ac69a5c-31f6-4132-93e5-26bc0555768d" />
-
 Make your pizzas. *Una pizza con funghi e prosciutto.*
 
 See [Newb-Corner](https://github.com/h8d13/archinstoo/blob/master/.github/NEWB_CORNER.md)
