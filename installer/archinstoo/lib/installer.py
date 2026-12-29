@@ -336,7 +336,7 @@ class Installer:
 		return configure.set_locale(self, locale_config)
 
 	def set_vconsole(self, locale_config: LocaleConfiguration) -> None:
-		configure.set_vconsole(self, locale_config)
+		configure.set_vconsole(self.target, locale_config)
 
 	def set_keyboard(self, locale_config: LocaleConfiguration) -> bool:
 		return configure.set_keyboard(self, locale_config)

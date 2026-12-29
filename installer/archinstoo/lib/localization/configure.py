@@ -59,11 +59,11 @@ def set_locale(installation: Installer, locale_config: LocaleConfiguration) -> b
 	return True
 
 
-def set_vconsole(installation: Installer, locale_config: LocaleConfiguration) -> None:
+def set_vconsole(target: Path, locale_config: LocaleConfiguration) -> None:
 	kb_vconsole: str = locale_config.kb_layout
 	font_vconsole: str = locale_config.console_font
 
-	vconsole_dir: Path = installation.target / 'etc'
+	vconsole_dir: Path = target / 'etc'
 	vconsole_dir.mkdir(parents=True, exist_ok=True)
 	vconsole_path: Path = vconsole_dir / 'vconsole.conf'
 
@@ -117,7 +117,7 @@ def set_keyboard(installation: Installer, locale_config: LocaleConfiguration) ->
 	# the Xorg InputClass (v253), and writes it back there, so that file is the
 	# canonical store; 00-keyboard.conf above stays for X servers started
 	# without localed in the picture
-	_set_vconsole_xkb(installation, {key: val for _, key, val in settings})
+	_set_vconsole_xkb(installation.target, {key: val for _, key, val in settings})
 
 	# Wayland: libxkbcommon reads neither file, so the layout has to reach the
 	# session as env vars. Same names, XKBLAYOUT -> XKB_DEFAULT_LAYOUT
@@ -128,11 +128,11 @@ def set_keyboard(installation: Installer, locale_config: LocaleConfiguration) ->
 	return True
 
 
-def _set_vconsole_xkb(installation: Installer, values: dict[str, str]) -> None:
+def _set_vconsole_xkb(target: Path, values: dict[str, str]) -> None:
 	# set_vconsole() ran earlier in the install and owns KEYMAP/FONT; keep
 	# those lines and replace the whole XKB* block, so a second call neither
 	# stacks duplicates nor leaves a key the new selection dropped
-	vconsole_path = installation.target / 'etc/vconsole.conf'
+	vconsole_path = target / 'etc/vconsole.conf'
 	lines = (
 		vconsole_path.read_text().splitlines()
 		if vconsole_path.is_file()
