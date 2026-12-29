@@ -24,8 +24,11 @@ from archinstoo.lib.models.users import User
 from archinstoo.lib.network.network_handler import install_network_config
 from archinstoo.lib.output import debug, error, info
 from archinstoo.lib.pm.aur import run_grimoire_installation
+from archinstoo.lib.pm.packages import with_dependencies
 from archinstoo.lib.profile.profiles_handler import ProfileHandler
 from archinstoo.lib.tui import Tui
+from archinstoo.lib.tui.log_box import LogBox
+from archinstoo.scripts._resolve import collect
 
 if TYPE_CHECKING:
 	from archinstoo.lib.args import ArchConfigHandler
@@ -67,13 +70,21 @@ def perform_installation(
 	)
 	locale_config = config.locale_config
 	mountpoint = disk_config.mountpoint or args.mountpoint
+	packages = (
+		with_dependencies(collect(config.safe_json()), config.packages)
+		if args.pretty
+		else set()
+	)
 
-	with Installer(
-		mountpoint,
-		disk_config,
-		handler=handler,
-		device_handler=device_handler,
-	) as installation:
+	with (
+		LogBox(args.pretty, packages) as log_box,
+		Installer(
+			mountpoint,
+			disk_config,
+			handler=handler,
+			device_handler=device_handler,
+		) as installation,
+	):
 		# Mount all the drives to the desired mountpoint
 		if disk_config.config_type != DiskLayoutType.Pre_mount:
 			installation.mount_ordered_layout()
@@ -222,6 +233,7 @@ def perform_installation(
 			installation.genfstab()
 
 		debug(f'Disk states after installing:\n{disk_layouts()}')
+		log_box.close()
 
 		if args.silent:
 			# nobody to pick an action, and rebooting here would cut the

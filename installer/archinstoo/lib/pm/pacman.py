@@ -86,7 +86,8 @@ def reset_conf() -> bool:
 # argv peek at import: _prepare() syncs before argparse (same as --offline),
 # and pass_args_to_subscript() strips parsed flags from sys.argv afterwards.
 _SILENT: Final = '--silent' in sys.argv
-_QUIET_FLAGS = ' --noprogressbar' if _SILENT else ''
+# --pretty counts the plain line per package, a bar cuts long names short
+_QUIET_FLAGS = ' --noprogressbar' if _SILENT or '--pretty' in sys.argv else ''
 
 
 _KEYRING_ERRORS: Final = (

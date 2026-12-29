@@ -35,6 +35,8 @@ shared between scripts, not scripts (`_resolve.py`).
   resume prompt.
 - `--silent`: config is the whole input, no menu, no confirm. The script's
   `validate_silent` fails loud on what the menu would have refused.
+- `--pretty`: guided's log scrolls in a box under the logo (`LogBox`), its
+  bottom line counts the packages `collect()` finds for the config.
 - Only `--script` picks the code path. `ArchConfig.script` in the saved
   JSON is a label so a resume knows what produced it (`get_script()`).
 - Rootless (no root needed): `ROOTLESS_SCRIPTS` in

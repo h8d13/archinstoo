@@ -1,10 +1,11 @@
+import subprocess
 from dataclasses import fields
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from archinstoo.lib.models.packages import AvailablePackage
 from archinstoo.lib.output import debug
-from archinstoo.lib.pm.pacman import PACMAN_DB, Pacman, live
+from archinstoo.lib.pm.pacman import PACMAN_CONF, PACMAN_DB, Pacman, live, workdir
 
 if TYPE_CHECKING:
 	from archinstoo.lib.command import SysCommand
@@ -133,3 +134,28 @@ def _parse_package_output(package_meta: list[str]) -> AvailablePackage:
 				current_key = None
 
 	return AvailablePackage(**package)
+
+
+def with_dependencies(names: set[str], last: list[str]) -> set[str]:
+	# all a fresh target gets for these names: pacman's own answer, against an
+	# empty local db. Nothing when one of them is in no synced repo.
+	# last: installed after the rest, whose packages may provide what they need
+	root = workdir() / 'fresh'
+	(root / 'local').mkdir(parents=True, exist_ok=True)
+	if not (sync := root / 'sync').is_symlink():
+		sync.symlink_to(live(PACMAN_DB) / 'sync')
+
+	proc = subprocess.run(  # noqa: S603 - fixed argv, names from the config
+		[
+			*('pacman', '-Sp', '--noconfirm', '--print-format', '%n'),
+			*('--config', str(live(PACMAN_CONF)), '--dbpath', str(root)),
+			*sorted(names, key=lambda name: (name in last, name)),
+		],
+		capture_output=True,
+		text=True,
+		check=False,
+	)
+	if proc.returncode != 0:
+		debug(f'Could not resolve the package set: {proc.stderr.strip()}')
+		return set()
+	return set(proc.stdout.split())
