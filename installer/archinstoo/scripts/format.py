@@ -7,7 +7,7 @@ from archinstoo.lib.args import (
 	ArchConfigHandler,
 	get_arch_config_handler,
 )
-from archinstoo.lib.configuration import resolve_config
+from archinstoo.lib.configuration import require_disk_config, resolve_config
 from archinstoo.lib.disk.device_handler import DeviceHandler
 from archinstoo.lib.disk.filesystem import FilesystemHandler
 from archinstoo.lib.disk.fstab import FSTAB
@@ -80,12 +80,6 @@ def perform_installation(
 	debug(f'Disk states after installing:\n{disk_layouts()}')
 
 
-def _validate_silent(config: ArchConfig) -> None:
-	if not config.disk_config:
-		error('--silent needs disk_config in the config, nothing to format')
-		raise SystemExit(1)
-
-
 def main() -> None:
 	handler = get_arch_config_handler()
 
@@ -93,7 +87,7 @@ def main() -> None:
 	device_handler = DeviceHandler()
 
 	# same resolve/confirm path as guided, so --silent works here too
-	config = resolve_config(handler, show_menu, validate_silent=_validate_silent)
+	config = resolve_config(handler, show_menu, validate_silent=require_disk_config)
 
 	if disk_config := config.disk_config:
 		fs_handler = FilesystemHandler(

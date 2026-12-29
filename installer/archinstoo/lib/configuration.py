@@ -154,6 +154,13 @@ class ConfigStore:
 		return None
 
 
+def require_disk_config(config: ArchConfig) -> None:
+	# validate_silent for the disk scripts
+	if not config.disk_config:
+		error('--silent needs disk_config in the config, no disk to work on')
+		raise SystemExit(1)
+
+
 # Shared config resolution for the entry scripts.
 # Silent: the config file is the whole input, fail loud instead of hanging on
 # a menu nobody is watching. Interactive: offer resume of the saved config

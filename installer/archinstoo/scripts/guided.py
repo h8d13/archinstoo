@@ -7,7 +7,7 @@ from archinstoo.lib.args import ArchConfig, get_arch_config_handler
 from archinstoo.lib.authentication.shell import install_shells
 from archinstoo.lib.bootloader.validation import validate_bootloader
 from archinstoo.lib.chroot import drop_to_shell, run_custom_user_commands
-from archinstoo.lib.configuration import resolve_config
+from archinstoo.lib.configuration import require_disk_config, resolve_config
 from archinstoo.lib.disk.device_handler import DeviceHandler
 from archinstoo.lib.disk.filesystem import FilesystemHandler
 from archinstoo.lib.disk.lsblk import disk_layouts
@@ -201,13 +201,11 @@ def perform_installation(
 			):
 				installation.set_keyboard(locale_config)
 
-		if (
-			profile_config := config.profile_config
-		) and profile_config.profiles:
-			users = config.auth_config.users if config.auth_config else []
-			for profile in profile_config.profiles:
-				profile.post_install(installation)
-				profile.provision(installation, users)
+			profile_handler.provision_profiles(
+				installation,
+				profile_config,
+				config.auth_config.users if config.auth_config else [],
+			)
 
 		if config.packages:
 			installation.add_additional_packages(config.packages)
@@ -288,9 +286,7 @@ def perform_installation(
 
 
 def _validate_silent(config: ArchConfig) -> None:
-	if not config.disk_config:
-		error('--silent needs disk_config in the config, nothing to install to')
-		raise SystemExit(1)
+	require_disk_config(config)
 
 	# the menu runs these before it lets you start; unattended skipped them
 	# entirely, so a bad pairing only showed up as a failed bootloader

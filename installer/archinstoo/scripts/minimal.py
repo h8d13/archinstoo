@@ -7,7 +7,7 @@ from archinstoo.lib.args import (
 	ArchConfigHandler,
 	get_arch_config_handler,
 )
-from archinstoo.lib.configuration import resolve_config
+from archinstoo.lib.configuration import require_disk_config, resolve_config
 from archinstoo.lib.disk.device_handler import DeviceHandler
 from archinstoo.lib.disk.disk_menu import DiskLayoutConfigurationMenu
 from archinstoo.lib.disk.filesystem import FilesystemHandler
@@ -37,12 +37,6 @@ def show_menu(config: ArchConfig, _args: Arguments) -> None:
 		raise SystemExit(0)
 
 	config.disk_config = disk_config
-
-
-def _validate_silent(config: ArchConfig) -> None:
-	if not config.disk_config:
-		error('--silent needs disk_config in the config, nothing to install to')
-		raise SystemExit(1)
 
 
 def perform_installation(
@@ -117,7 +111,7 @@ def main() -> None:
 	profile_handler = ProfileHandler()
 
 	# same resolve/save/confirm path as guided, so --silent and --dry-run work
-	config = resolve_config(handler, show_menu, validate_silent=_validate_silent)
+	config = resolve_config(handler, show_menu, validate_silent=require_disk_config)
 
 	if disk_config := config.disk_config:
 		fs_handler = FilesystemHandler(
