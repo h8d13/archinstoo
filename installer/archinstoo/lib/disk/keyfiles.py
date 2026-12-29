@@ -66,20 +66,14 @@ class KeyFileGenerator:
 		)
 
 		for part_mod in self._disk_encryption.partitions:
-			gen_enc_file = (
-				self._disk_encryption.should_generate_encryption_file(
-					part_mod
-				)
-			)
-
 			luks_handler = Luks2(
 				part_mod.safe_dev_path,
 				mapper_name=part_mod.mapper_name,
 				password=self._disk_encryption.encryption_password,
 			)
 
-			if gen_enc_file and not part_mod.is_root():
-				debug(f'Creating key-file: {part_mod.dev_path}')
+			if not part_mod.is_root():
+				debug(f'Creating crypttab entry: {part_mod.dev_path}')
 				# pre-opened: no passphrase to derive from
 				if root_is_encrypted and not part_mod.luks_mapper:
 					# GRUB has limited memory for argon2 decryption;
@@ -122,20 +116,14 @@ class KeyFileGenerator:
 		)
 
 		for vol in self._disk_encryption.lvm_volumes:
-			gen_enc_file = (
-				self._disk_encryption.should_generate_encryption_file(
-					vol
-				)
-			)
-
 			luks_handler = Luks2(
 				vol.safe_dev_path,
 				mapper_name=vol.mapper_name,
 				password=self._disk_encryption.encryption_password,
 			)
 
-			if gen_enc_file and not vol.is_root():
-				debug(f'Creating key-file: {vol.dev_path}')
+			if not vol.is_root():
+				debug(f'Creating crypttab entry: {vol.dev_path}')
 				if root_is_encrypted:
 					luks_handler.create_keyfile(
 						self.target,
