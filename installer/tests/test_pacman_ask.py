@@ -115,12 +115,20 @@ def test_sniffed_cause_fixed_before_asking(
 	assert resets == [1]
 
 
-def test_same_fix_runs_once(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+	'line',
+	[
+		'signature is invalid',
+		'error: keyring is not writable',
+		'error: required key missing from keyring',
+	],
+)
+def test_same_fix_runs_once(monkeypatch: pytest.MonkeyPatch, line: str) -> None:
 	resets: list[int] = []
 	monkeypatch.setattr(Pacman, 'reset_keyring', _counting_reset(resets))
 	monkeypatch.setattr(pacman, '_SILENT', True)
 	calls, func = _failing(
-		SysCallError('signature is invalid', 1),
+		SysCallError(line, 1),
 		SysCallError('gpgme error', 1),
 	)
 
@@ -128,19 +136,6 @@ def test_same_fix_runs_once(monkeypatch: pytest.MonkeyPatch) -> None:
 		Pacman(Path('/mnt')).ask('err', 'bail', func)
 	assert len(calls) == 2
 	assert resets == [1]
-
-
-@pytest.mark.parametrize(
-	'line',
-	[
-		'error: keyring is not writable',
-		'error: required key missing from keyring',
-	],
-)
-def test_broken_keyring_is_sniffed(line: str) -> None:
-	found = pacman._auto_recovery(SysCallError(line, 1))
-	assert found
-	assert found[1] is Pacman.reset_keyring
 
 
 def test_package_name_in_argv_is_not_sniffed() -> None:

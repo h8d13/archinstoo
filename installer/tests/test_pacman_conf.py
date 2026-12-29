@@ -2,6 +2,7 @@
 # copied from the ISO that ran the installer, so a vanilla and a customised ISO
 # produce the same target conf for the same config.
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -141,59 +142,6 @@ def _live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LPath:
 	return live
 
 
-def test_network_priority_repo_reaches_the_target(target: Path) -> None:
-	# unlike a file:// cache, a network repo is still reachable after reboot
-	# and keeps its priority on the installed system
-	repo = CustomRepository(
-		'vrch',
-		'https://raw.githubusercontent.com/h8d13/Vrch/master/out/$repo/$arch',
-		SignCheck.Required,
-		SignOption.TrustedOnly,
-		priority=True,
-	)
-	config = PacmanConfiguration(custom_repositories=[repo, _NET_REPO])
-
-	PacmanConfig.apply_config(config, target)
-
-	written = (target / 'etc/pacman.conf').read_text()
-	assert written.index('[vrch]') < written.index('[core]')
-	assert written.index('[cachyos]') > written.index('[extra]'), (
-		'default placement is appended'
-	)
-
-
-def test_priority_repos_keep_list_order(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# pacman takes the first repo that has the package, so list order is priority
-	live = _live(tmp_path, monkeypatch)
-	first = CustomRepository(
-		'first',
-		'https://a.example/$arch',
-		SignCheck.Never,
-		SignOption.TrustAll,
-		priority=True,
-	)
-	second = CustomRepository(
-		'second',
-		'https://b.example/$arch',
-		SignCheck.Never,
-		SignOption.TrustAll,
-		priority=True,
-	)
-
-	PacmanConfig.apply_config(
-		PacmanConfiguration(custom_repositories=[first, second]), None
-	)
-
-	written = live.read_text()
-	assert (
-		written.index('[first]')
-		< written.index('[second]')
-		< written.index('[core]')
-	)
-
-
 def test_reapply_reverts_the_previous_pick(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -254,9 +202,11 @@ def test_priority_json_round_trip() -> None:
 
 
 def test_priority_repos_first_then_the_rest_in_insertion_order(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+	target: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	live = _live(tmp_path, monkeypatch)
+	# pacman takes the first repo that has the package, so list order is
+	# priority. Unlike a file:// cache, a network repo is still reachable after
+	# reboot and keeps its place on the installed system
 	names = [('a', False), ('b', True), ('c', False), ('d', True)]
 	repos = [
 		CustomRepository(
@@ -269,17 +219,11 @@ def test_priority_repos_first_then_the_rest_in_insertion_order(
 		for n, p in names
 	]
 
-	PacmanConfig.apply_config(PacmanConfiguration(custom_repositories=repos), None)
+	config = PacmanConfiguration(custom_repositories=repos)
+	PacmanConfig.apply_config(config, target)
+	live = _live(target, monkeypatch)
+	PacmanConfig.apply_config(config, None)
 
-	sections = [
-		line for line in live.read_text().splitlines() if line.startswith('[')
-	]
-	assert sections == [
-		'[options]',
-		'[b]',
-		'[d]',
-		'[core]',
-		'[extra]',
-		'[a]',
-		'[c]',
-	]
+	for conf in (target / 'etc/pacman.conf', live):
+		sections = re.findall(r'^\[(.+)\]', conf.read_text(), re.MULTILINE)
+		assert sections == ['options', 'b', 'd', 'core', 'extra', 'a', 'c']
