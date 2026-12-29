@@ -319,7 +319,9 @@ class Installer:
 		privilege_escalation: PrivilegeEscalation
 		| None = PrivilegeEscalation.Sudo,
 	) -> None:
-		accounts.create_users(self, users, privilege_escalation)
+		if not isinstance(users, list):
+			users = [users]
+		accounts.UserCreator(self, users, privilege_escalation).create()
 
 	def set_user_password(self, user: User) -> bool:
 		return accounts.set_user_password(self, user)
