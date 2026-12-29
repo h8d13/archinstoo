@@ -65,6 +65,7 @@ def perform_installation(
 		# Strap in the base system, add a bootloader and configure
 		# some other minor details as specified by this profile and user.
 		installation.mount_ordered_layout()
+		installation.generate_key_files()
 		installation.minimal_installation(
 			locale_config=LocaleConfiguration.default(get_kb_layout())
 		)
