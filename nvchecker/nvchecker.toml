@@ -69,6 +69,9 @@ source = "pacman"
 [archiso]
 source = "pacman"
 
+[mkosi]
+source = "pacman"
+
 [nvchecker]
 source = "pacman"
 
@@ -109,29 +112,8 @@ source = "pacman"
 source = "pacman"
 
 # ============================================================
-# KERNELS, FIRMWARE, DRIVER AND SEAT OPTIONS
+# KERNELS AND VENDOR FIRMWARE
 # ============================================================
-[amd-ucode]
-source = "pacman"
-
-[dkms]
-source = "pacman"
-
-[intel-media-driver]
-source = "pacman"
-
-[intel-ucode]
-source = "pacman"
-
-[libva-intel-driver]
-source = "pacman"
-
-[libva-nvidia-driver]
-source = "pacman"
-
-[libvpl]
-source = "pacman"
-
 [linux]
 source = "pacman"
 
@@ -222,72 +204,6 @@ source = "pacman"
 [linux-zen-headers]
 source = "pacman"
 
-[mesa]
-source = "pacman"
-
-[nvidia-open]
-source = "pacman"
-
-[nvidia-open-dkms]
-source = "pacman"
-
-[polkit]
-source = "pacman"
-
-[seatd]
-source = "pacman"
-
-[vpl-gpu-rt]
-source = "pacman"
-
-[vulkan-asahi]
-source = "pacman"
-
-[vulkan-broadcom]
-source = "pacman"
-
-[vulkan-dzn]
-source = "pacman"
-
-[vulkan-freedreno]
-source = "pacman"
-
-[vulkan-gfxstream]
-source = "pacman"
-
-[vulkan-intel]
-source = "pacman"
-
-[vulkan-mesa-layers]
-source = "pacman"
-
-[vulkan-nouveau]
-source = "pacman"
-
-[vulkan-panfrost]
-source = "pacman"
-
-[vulkan-powervr]
-source = "pacman"
-
-[vulkan-radeon]
-source = "pacman"
-
-[vulkan-swrast]
-source = "pacman"
-
-[vulkan-virtio]
-source = "pacman"
-
-[xf86-video-amdgpu]
-source = "pacman"
-
-[xf86-video-ati]
-source = "pacman"
-
-[xf86-video-nouveau]
-source = "pacman"
-
 # ============================================================
 # INSTALLABLE PACKAGES
 # ============================================================
@@ -298,6 +214,9 @@ source = "pacman"
 source = "pacman"
 
 [alsa-utils]
+source = "pacman"
+
+[amd-ucode]
 source = "pacman"
 
 [apache]
@@ -510,6 +429,9 @@ source = "pacman"
 [cosmic-text-editor]
 source = "pacman"
 
+[cosmic-theme-bundles]
+source = "pacman"
+
 [cosmic-viewer]
 source = "pacman"
 
@@ -655,6 +577,9 @@ source = "pacman"
 source = "pacman"
 
 [deepin-widgets]
+source = "pacman"
+
+[dkms]
 source = "pacman"
 
 [dmenu]
@@ -888,6 +813,12 @@ source = "pacman"
 [inotify-tools]
 source = "pacman"
 
+[intel-media-driver]
+source = "pacman"
+
+[intel-ucode]
+source = "pacman"
+
 [inter-font]
 source = "pacman"
 
@@ -933,6 +864,15 @@ source = "pacman"
 [libtool]
 source = "pacman"
 
+[libva-intel-driver]
+source = "pacman"
+
+[libva-nvidia-driver]
+source = "pacman"
+
+[libvpl]
+source = "pacman"
+
 [lightdm]
 source = "pacman"
 
@@ -961,6 +901,9 @@ source = "pacman"
 source = "pacman"
 
 [lxqt-archiver]
+source = "pacman"
+
+[lxqt-clip]
 source = "pacman"
 
 [lxqt-config]
@@ -1101,6 +1044,9 @@ source = "pacman"
 [matugen]
 source = "pacman"
 
+[mesa]
+source = "pacman"
+
 [micro]
 source = "pacman"
 
@@ -1141,6 +1087,18 @@ source = "pacman"
 source = "pacman"
 
 [ntsync-autoload]
+source = "pacman"
+
+[nvidia-open]
+source = "pacman"
+
+[nvidia-open-dkms]
+source = "pacman"
+
+[nwg-hello]
+source = "pacman"
+
+[nwg-shell]
 source = "pacman"
 
 [obconf-qt]
@@ -1218,6 +1176,12 @@ source = "pacman"
 [pluma-plugins]
 source = "pacman"
 
+[polkit]
+source = "pacman"
+
+[popsicle]
+source = "pacman"
+
 [postgresql]
 source = "pacman"
 
@@ -1282,6 +1246,9 @@ source = "pacman"
 source = "pacman"
 
 [sddm]
+source = "pacman"
+
+[seatd]
 source = "pacman"
 
 [sed]
@@ -1377,10 +1344,55 @@ source = "pacman"
 [ufw]
 source = "pacman"
 
+[umbriel]
+source = "pacman"
+
 [uwsm]
 source = "pacman"
 
 [vim]
+source = "pacman"
+
+[vpl-gpu-rt]
+source = "pacman"
+
+[vulkan-asahi]
+source = "pacman"
+
+[vulkan-broadcom]
+source = "pacman"
+
+[vulkan-dzn]
+source = "pacman"
+
+[vulkan-freedreno]
+source = "pacman"
+
+[vulkan-gfxstream]
+source = "pacman"
+
+[vulkan-intel]
+source = "pacman"
+
+[vulkan-mesa-layers]
+source = "pacman"
+
+[vulkan-nouveau]
+source = "pacman"
+
+[vulkan-panfrost]
+source = "pacman"
+
+[vulkan-powervr]
+source = "pacman"
+
+[vulkan-radeon]
+source = "pacman"
+
+[vulkan-swrast]
+source = "pacman"
+
+[vulkan-virtio]
 source = "pacman"
 
 [waybar]
@@ -1447,6 +1459,15 @@ source = "pacman"
 source = "pacman"
 
 [xed]
+source = "pacman"
+
+[xf86-video-amdgpu]
+source = "pacman"
+
+[xf86-video-ati]
+source = "pacman"
+
+[xf86-video-nouveau]
 source = "pacman"
 
 [xfburn]
