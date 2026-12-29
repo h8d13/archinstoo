@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 	from archinstoo.lib.installer import Installer
 
-RAID = 'mdadm_udev'  # hook only; the package it needs is mdadm
+RAID_HOOK = 'mdadm_udev'  # the package is mdadm
 
 
 class Initramfs:
@@ -51,9 +51,9 @@ class Initramfs:
 	def add_raid(self) -> None:
 		# after block so the member devices are online, before sd-encrypt and
 		# filesystems: both need /dev/mdN to already exist
-		if RAID not in self.hooks:
-			debug(f'Inserting {RAID} hook after block')
-			self.hooks.insert(self.hooks.index('block') + 1, RAID)
+		if RAID_HOOK not in self.hooks:
+			debug(f'Inserting {RAID_HOOK} hook after block')
+			self.hooks.insert(self.hooks.index('block') + 1, RAID_HOOK)
 
 	def add_encrypt(self, before: str = 'filesystems') -> None:
 		if 'sd-encrypt' not in self.hooks:
