@@ -43,6 +43,8 @@ def clean_cache(root: Path) -> None:
 
 	if deleted:
 		info(f'Done. {len(deleted)} cache folder(s) deleted.')
+	else:
+		info('Nothing to do.')
 
 
 def report_outcome(target: Path, steps: dict[str, bool]) -> None:
