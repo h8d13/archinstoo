@@ -143,3 +143,11 @@ class AbstractSubMenu[ValueT](AbstractMenu[ValueT]):
 			auto_cursor=auto_cursor,
 			allow_reset=allow_reset,
 		)
+
+	def preview(self) -> str:
+		return '\n'.join(
+			text.rstrip('\n')
+			for entry in self._menu_item_group.get_enabled_items()
+			if entry.preview_action
+			and (text := entry.preview_action(entry))
+		)

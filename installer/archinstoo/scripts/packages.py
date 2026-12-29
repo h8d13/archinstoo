@@ -35,7 +35,6 @@ def show_menu(config: ArchConfig, _args: Arguments) -> None:
 		global_menu.set_enabled('__config__', True)
 
 		# Skip mandatory checks
-		global_menu.set_mandatory('timezone', False)
 		global_menu.set_mandatory('disk_config', False)
 
 		global_menu.run(additional_title='- Pkgs mode')

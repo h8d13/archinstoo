@@ -304,14 +304,6 @@ class PacmanConfiguration:
 	pacman_options: list[str] = field(default_factory=list)
 	parallel_downloads: int = 5
 
-	@property
-	def region_names(self) -> str:
-		return '\n'.join([m.name for m in self.mirror_regions])
-
-	@property
-	def custom_server_urls(self) -> str:
-		return '\n'.join([s.url for s in self.custom_servers])
-
 	def json(self) -> _PacmanConfigurationSerialization:
 		regions = {}
 		for m in self.mirror_regions:
