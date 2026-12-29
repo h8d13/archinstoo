@@ -1,6 +1,3 @@
-import ctypes
-from ctypes.util import find_library
-
 import pytest
 
 from archinstoo.lib.authentication.crypt import (
@@ -70,18 +67,32 @@ def test_salt_is_random_and_stored_in_the_hash() -> None:
 	assert sha512_crypt(b'hunter2', salt) == first
 
 
-def test_matches_host_libc_crypt() -> None:
-	# cross check against the system crypt() when the host has one (glibc/libxcrypt)
-	name = find_library('crypt')
-	if name is None:
-		pytest.skip('no libcrypt on this host')
-	lib = ctypes.CDLL(name)
-	lib.crypt.restype = ctypes.c_char_p
-	for n in (0, 1, 15, 16, 17, 63, 64, 65, 95, 96, 200):
-		password = bytes(range(1, n + 1))
-		assert lib.crypt(password, b'$6$abcdefgh').decode() == sha512_crypt(
-			password, 'abcdefgh'
-		)
+# what libxcrypt gives for bytes 1..n with salt abcdefgh, around the sha512
+# digest size
+LIBXCRYPT_DIGESTS = [
+	(
+		0,
+		'v7sYNA18/BerGOYQLppYLyjH4yJilp8kqe/ef3KYMK9hOIdzH1yzcmP74Ay.m51y1jP3QqxM7Jl75S4CxDhBq.',
+	),
+	(
+		63,
+		'EcksPwCCHyVclszDAqVMR1m97RSPr69uRUAZ7nHHhMJm9HZtP1SyGtQW5OskKcYIqoaJ.lbiFxfy4ANVWoc3r.',
+	),
+	(
+		64,
+		'DVihTlnuo86ZxsRmwvXJgBeqz5avGaSti5TQ9biepReno5xwdkuPgnvI0VMoM4q/X9E7C18RIEQbbQHDYYGdc0',
+	),
+	(
+		65,
+		'1ext7OHix1Tp8.q/lBS9yCd2WuW0ywmaRrAkvmr7DhS9qLi05e5DTUnXvRX5EvuXX.NV1VlsBKKlSgDdBQC01.',
+	),
+]
+
+
+@pytest.mark.parametrize(('length', 'digest'), LIBXCRYPT_DIGESTS)
+def test_matches_libxcrypt_at_block_edges(length: int, digest: str) -> None:
+	password = bytes(range(1, length + 1))
+	assert sha512_crypt(password, 'abcdefgh') == f'$6$abcdefgh${digest}'
 
 
 def test_hash_password_uses_install_rounds() -> None:

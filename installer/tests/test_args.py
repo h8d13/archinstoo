@@ -139,6 +139,11 @@ def test_config_file_parsing(
 	monkeypatch: pytest.MonkeyPatch,
 	config_fixture: Path,
 ) -> None:
+	# as in test_example_config_parsing: a host's own /dev/sda stays out of it
+	monkeypatch.setattr(
+		'archinstoo.lib.disk.device_handler.DeviceHandler.get_device',
+		lambda self, path: None,
+	)
 	monkeypatch.setattr(
 		'sys.argv',
 		[

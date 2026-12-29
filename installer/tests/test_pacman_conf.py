@@ -86,10 +86,16 @@ def test_target_conf_comes_from_the_config(target: Path) -> None:
 	assert '[cachyos]' in written
 
 
-def test_target_conf_inherits_nothing_from_the_iso(target: Path) -> None:
+def test_target_conf_inherits_nothing_from_the_iso(
+	target: Path,
+	tmp_path_factory: pytest.TempPathFactory,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
 	# _ISO_CONF is what the live system runs with; the target is written from
 	# its own stock conf plus the config, so none of it can cross over
-	assert 'ILoveCandy' in _ISO_CONF
+	iso = tmp_path_factory.mktemp('iso') / 'pacman.conf'
+	iso.write_text(_ISO_CONF)
+	monkeypatch.setattr(pm_config, 'live', lambda _path: iso)
 
 	PacmanConfig.apply_config(_config(), target)
 

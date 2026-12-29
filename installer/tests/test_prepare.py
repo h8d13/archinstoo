@@ -62,7 +62,8 @@ def test_prepare_skips_pacman_on_arch_host(
 ) -> None:
 	calls: list[str] = []
 	monkeypatch.setattr('sys.argv', ['archinstoo'])
-	monkeypatch.delenv('A2_DEPS_FETCHED', raising=False)
+	# not delenv: on an unset name that restores nothing, and _fetch_deps sets it
+	monkeypatch.setenv('A2_DEPS_FETCHED', '')
 	monkeypatch.setattr(archinstoo, 'is_root', lambda: True)
 	monkeypatch.setattr(archinstoo, '_log_env_info', lambda: None)
 	monkeypatch.setattr(archinstoo, '_check_online', lambda: 0)
