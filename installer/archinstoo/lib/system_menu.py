@@ -1,5 +1,5 @@
 import textwrap
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from archinstoo.lib.args import ArchConfig
 from archinstoo.lib.bootloader.bootloader_menu import BootloaderMenu
@@ -20,21 +20,13 @@ class SystemMenu(AbstractSubMenu[ArchConfig]):
 	def __init__(
 		self, arch_config: ArchConfig, uefi: bool, skip_boot: bool = False
 	) -> None:
-		self._arch_config = arch_config
 		self._uefi = uefi
 		self._skip_boot = skip_boot
 
-		menu_options = self._define_menu_options()
-		self._item_group = MenuItemGroup(
-			menu_options, sort_items=False, checkmarks=True
+		super().__init__(
+			MenuItemGroup(self._define_menu_options(), checkmarks=True),
+			config=arch_config,
 		)
-
-		super().__init__(self._item_group, config=self._arch_config)
-
-	@override
-	def run(self, additional_title: str | None = None) -> ArchConfig:
-		super().run(additional_title=additional_title)
-		return self._arch_config
 
 	def _define_menu_options(self) -> list[MenuItem]:
 		return [
@@ -80,7 +72,9 @@ class SystemMenu(AbstractSubMenu[ArchConfig]):
 	def _select_kernel(self, preset: list[str]) -> list[str]:
 		kernels = select_kernel(preset)
 		if not kernels:
-			self._item_group.find_by_key('kernel_headers').value = False
+			self._menu_item_group.find_by_key(
+				'kernel_headers'
+			).value = False
 		return kernels
 
 	def _select_bootloader_config(

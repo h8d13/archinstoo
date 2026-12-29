@@ -45,10 +45,6 @@ if TYPE_CHECKING:
 	from .models.mirrors import PacmanConfiguration
 
 
-def _joined(menu: GeneralMenu | SystemMenu) -> str:
-	return '\n'.join(line.rstrip('\n') for line in menu.preview_lines())
-
-
 class GlobalMenu(AbstractMenu[None]):
 	def __init__(
 		self,
@@ -96,7 +92,7 @@ class GlobalMenu(AbstractMenu[None]):
 			text='General',
 			value=self._arch_config,
 			action=self._select_general,
-			preview_action=self._prev_general,
+			preview_action=lambda item: GeneralMenu(item.value).preview(),
 			value_validator=lambda config: bool(config.timezone),
 		)
 		return [
@@ -129,7 +125,7 @@ class GlobalMenu(AbstractMenu[None]):
 				text='System',
 				value=self._arch_config,
 				action=self._select_system,
-				preview_action=self._prev_system,
+				preview_action=lambda _: self._system_menu().preview(),
 				# no key: it spans several ArchConfig fields, not one
 			),
 			self._general_item,
@@ -348,20 +344,17 @@ class GlobalMenu(AbstractMenu[None]):
 	def _prev_theme(self, _item: MenuItem) -> str | None:
 		return f'Theme: {Tui.mode().capitalize()} / {Tui.accent().capitalize()}'
 
-	def _select_general(self, preset: ArchConfig) -> ArchConfig:
-		return GeneralMenu(preset).run()
+	def _system_menu(self) -> SystemMenu:
+		return SystemMenu(self._arch_config, self._uefi, self._skip_boot)
 
-	def _prev_general(self, item: MenuItem) -> str | None:
-		return _joined(GeneralMenu(item.value)) if item.value else None
+	# both edit the config in place, so that is what the entry keeps
+	def _select_general(self, preset: ArchConfig) -> ArchConfig:
+		GeneralMenu(preset).run()
+		return preset
 
 	def _select_system(self, preset: ArchConfig) -> ArchConfig:
-		return SystemMenu(preset, self._uefi, self._skip_boot).run()
-
-	def _prev_system(self, item: MenuItem) -> str | None:
-		if not item.value:
-			return None
-
-		return _joined(SystemMenu(item.value, self._uefi, self._skip_boot))
+		self._system_menu().run()
+		return preset
 
 	def _select_applications(
 		self, preset: ApplicationConfiguration | None

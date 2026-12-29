@@ -1,5 +1,3 @@
-from typing import override
-
 from archinstoo.lib.args import ArchConfig
 from archinstoo.lib.interactions.general_conf import (
 	select_hostname,
@@ -19,25 +17,16 @@ from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
 class GeneralMenu(AbstractSubMenu[ArchConfig]):
 	# the entries are ArchConfig fields, so that is the config it edits
 	def __init__(self, arch_config: ArchConfig) -> None:
-		self._arch_config = arch_config
-
-		menu_options = self._define_menu_options()
-		self._item_group = MenuItemGroup(
-			menu_options, sort_items=False, checkmarks=True
+		super().__init__(
+			MenuItemGroup(self._define_menu_options(), checkmarks=True),
+			config=arch_config,
 		)
-
-		super().__init__(self._item_group, config=self._arch_config)
-
-	@override
-	def run(self, additional_title: str | None = None) -> ArchConfig:
-		super().run(additional_title=additional_title)
-		return self._arch_config
 
 	def _define_menu_options(self) -> list[MenuItem]:
 		return [
 			MenuItem(
 				text='Locales',
-				action=self._locale_selection,
+				action=lambda preset: LocaleMenu(preset).run(),
 				preview_action=self._prev_locale,
 				key='locale_config',
 			),
@@ -69,9 +58,6 @@ class GeneralMenu(AbstractSubMenu[ArchConfig]):
 			),
 		]
 
-	def _locale_selection(self, preset: LocaleConfiguration) -> LocaleConfiguration:
-		return LocaleMenu(preset).run()
-
 	def _prev_locale(self, item: MenuItem) -> str:
 		config: LocaleConfiguration | None = item.value
 		if config is None or config.kb_layout is None:
@@ -79,9 +65,7 @@ class GeneralMenu(AbstractSubMenu[ArchConfig]):
 		return config.preview()
 
 	def _prev_hostname(self, item: MenuItem) -> str | None:
-		if item.value is not None:
-			return f'Hostname: {item.value}'
-		return None
+		return f'Hostname: {item.value}' if item.value else None
 
 	def _prev_network_config(self, item: MenuItem) -> str | None:
 		if item.value:
@@ -101,13 +85,7 @@ class GeneralMenu(AbstractSubMenu[ArchConfig]):
 		return None
 
 	def _prev_tz(self, item: MenuItem) -> str | None:
-		if item.value:
-			return f'Timezone: {item.value}'
-		return None
+		return f'Timezone: {item.value}' if item.value else None
 
-	def _prev_ntp(self, item: MenuItem) -> str | None:
-		if item.value is not None:
-			output = 'NTP: '
-			output += 'Enabled' if item.value else 'Disabled'
-			return output
-		return None
+	def _prev_ntp(self, item: MenuItem) -> str:
+		return f'NTP: {"Enabled" if item.value else "Disabled"}'
