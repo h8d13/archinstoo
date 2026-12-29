@@ -179,6 +179,8 @@ install time. To act on it you still need a step (above) that reads it.
 
 [global_menu.py](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/lib/global_menu.py):
 add `MenuItem(action=self._select_x, key='x')` + the `_select_x` handler.
+Boot, kernel and swap entries go in `system_menu.py`, locale, hostname, network
+and time ones in `general_menu.py`.
 `key` must match a field on `ArchConfig`
 ([args.py](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/lib/args.py))
 so it round-trips through save/load. Toggle visibility with
