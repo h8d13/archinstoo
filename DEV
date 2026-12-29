@@ -24,7 +24,7 @@ case "$1" in
 	cd "$SCRIPT_DIR" || exit 1
 	{
 		printf '[Desktop Entry]\nIcon=folder-build\n'
-		tree -d -I '__pycache__' | sed 's/^/# /'
+		tree -d -I '__pycache__|caeoma/*' | sed 's/^/# /'
 	} >.directory
 	;;
 -b | --bootstrap)
