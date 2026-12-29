@@ -220,7 +220,7 @@ True)` (packages targets `/`, format stops after mount).
 | users, sudo/doas, stash clone | `authentication/accounts.py`, `authentication/stash.py` |
 | locale, vconsole, keyboard, timezone | `localization/configure.py` |
 | services (enable/disable, user units, linger) | `systemd.py` |
-| mirrors, AUR bootstrap | `pm/mirrors.py`, `pm/aur.py` |
+| mirrors, base packages, AUR bootstrap | `pm/mirrors.py`, `pm/base.py`, `pm/aur.py` |
 | ISO network copy, nic files, resolved | `network/network_handler.py` |
 
 Primitives reused inside any step / app / profile (on `Installer`):

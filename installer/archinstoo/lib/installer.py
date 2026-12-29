@@ -13,7 +13,6 @@ from archinstoo.lib.disk.keyfiles import KeyFileGenerator
 from archinstoo.lib.disk.mdadm import write_mdadm_conf
 from archinstoo.lib.disk.mount import LayoutMounter
 from archinstoo.lib.exceptions import DiskError, SysCallError
-from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.kernel.initramfs import Initramfs
 from archinstoo.lib.kernel.swap import setup_swapfile
 from archinstoo.lib.kernel.sysctl import setup_sysctl
@@ -28,18 +27,9 @@ from archinstoo.lib.models.device import (
 	SnapshotType,
 )
 from archinstoo.lib.models.kernel import DEFAULT_KERNEL
-from archinstoo.lib.models.packages import (
-	ACCESSIBILITY_PACKAGES,
-	ARCHPORTS_PACKAGES,
-	BASE_PACKAGES,
-	FIDO2_PACKAGES,
-	LVM,
-	LVM_PACKAGES,
-	RAID_PACKAGES,
-	TER_FONT_PACKAGES,
-)
 from archinstoo.lib.output import copy_artifacts, debug, error, info, warn
 from archinstoo.lib.pm import Pacman, mirrors
+from archinstoo.lib.pm.base import strap_base
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -62,7 +52,6 @@ class Installer:
 		self,
 		target: Path,
 		disk_config: DiskLayoutConfiguration,
-		base_packages: list[str] | None = None,
 		kernels: list[str] | None = None,
 		*,
 		handler: ArchConfigHandler,
@@ -75,8 +64,6 @@ class Installer:
 		# neither wanted for no-disk-ops runs
 		self._device_handler = device_handler
 
-		self._base_packages = list(base_packages or BASE_PACKAGES)
-		self._base_packages.extend(handler.config.firmware.packages())
 		self.kernels = kernels or [DEFAULT_KERNEL.value]
 		self._disk_config = disk_config
 
@@ -92,14 +79,6 @@ class Installer:
 		}
 		self._artifacts_synced = False
 
-		for kernel in self.kernels:
-			self._base_packages.append(kernel)
-
-		# If using accessibility tools in the live environment, append those
-		# to the packages list
-		if host_services.accessibility_tools_in_use():
-			self._base_packages.extend(ACCESSIBILITY_PACKAGES)
-
 		self.initramfs = Initramfs()
 		# the menu's graphical layout, for profiles whose own setup
 		# tooling takes it as an argument; empty until set_keyboard()
@@ -108,8 +87,6 @@ class Installer:
 		self._fstab_entries: list[str] = []
 
 		self._zram_enabled = False
-		self._disable_fstrim = False
-		self._on_raid = False
 		self._layout_teardown_required = False
 
 		self.pacman = Pacman(self.target)
@@ -246,14 +223,6 @@ class Installer:
 	def mkinitcpio(self, flags: list[str]) -> bool:
 		return self.initramfs.build(self, flags)
 
-	def _prepare_fs_type(self, fs_type: FilesystemType) -> None:
-		if (pkg := fs_type.installation_pkg) is not None:
-			self._base_packages.append(pkg)
-
-		# https://github.com/archlinux/archinstall/issues/1837
-		if fs_type == FilesystemType.BTRFS:
-			self._disable_fstrim = True
-
 	def configure_system(
 		self,
 		hostname: str | None,
@@ -287,59 +256,12 @@ class Installer:
 			step=True,
 		)
 
-		if self._disk_config.lvm_config:
-			self._base_packages.extend(LVM_PACKAGES)
-			self.initramfs.add_lvm()
-
-			for vg in self._disk_config.lvm_config.vol_groups:
-				for vol in vg.volumes:
-					if vol.fs_type is not None:
-						self._prepare_fs_type(vol.fs_type)
-
-			types = (EncryptionType.LVM_ON_LUKS, EncryptionType.LUKS_ON_LVM)
-			if self._disk_encryption.encryption_type in types:
-				self.initramfs.add_encrypt(before=LVM)
-		else:
-			for mod in self._disk_config.device_modifications:
-				for part in mod.partitions:
-					if part.is_delete() or part.fs_type is None:
-						continue
-
-					self._prepare_fs_type(part.fs_type)
-
-					if part in self._disk_encryption.partitions:
-						self.initramfs.add_encrypt()
-
-					if part.on_raid:
-						self._on_raid = True
-						self._base_packages.extend(
-							RAID_PACKAGES
-						)
-						self.initramfs.add_raid()
-
-		if self._disk_encryption.fido2_device:
-			self._base_packages.extend(FIDO2_PACKAGES)
-
-		if ucode := SysInfo.ucode():
-			# the ucode package owns its image in /boot: an unowned
-			# copy left on a reused /boot fails pacstrap with
-			# "exists in filesystem"
-			(self.target / 'boot' / ucode).unlink(missing_ok=True)
-			debug(f'Adding microcode package {ucode.stem}')
-			self._base_packages.append(ucode.stem)
-		else:
-			debug('Archinstoo will not install any ucode.')
-
-		if SysInfo.is_aarch64():
-			self._base_packages.extend(ARCHPORTS_PACKAGES)
+		self.initramfs.add_layout(self._disk_config)
 
 		if locale_config:
 			self.set_vconsole(locale_config)
-			if locale_config.console_font.startswith('ter-'):
-				self._base_packages.extend(TER_FONT_PACKAGES)
 
-		# pacstrap resolves through the live conf set_mirrors rendered
-		self.pacman.strap(list(dict.fromkeys(self._base_packages)))
+		strap_base(self, self._disk_config, locale_config)
 
 		# Periodic TRIM may improve the performance and longevity of SSDs whilst
 		# having no adverse effect on other devices. Most distributions enable
@@ -348,13 +270,13 @@ class Installer:
 		# https://github.com/archlinux/archinstall/issues/880
 		# https://github.com/archlinux/archinstall/issues/1837
 		# https://github.com/archlinux/archinstall/issues/1841
-		if not self._disable_fstrim:
+		if FilesystemType.BTRFS not in self._disk_config.fs_types():
 			# fstrim is owned by util-linux, a dependency of
 			# both base and systemd.
 			self.enable_service('fstrim.timer')
 
 		# appends to the mdadm.conf the package ships, so after pacstrap
-		if self._on_raid:
+		if self._disk_config.on_raid():
 			write_mdadm_conf(self.target)
 
 		self.configure_system(hostname, locale_config, timezone)

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.exceptions import SysCallError
 from archinstoo.lib.hardware import SysInfo
+from archinstoo.lib.models.device import DiskLayoutConfiguration, EncryptionType
 from archinstoo.lib.models.packages import LVM
 from archinstoo.lib.output import debug, info, log, warn
 
@@ -11,12 +12,12 @@ if TYPE_CHECKING:
 
 	from archinstoo.lib.installer import Installer
 
-RAID = 'mdadm_udev'  # hook only; the package it needs is mdadm
+RAID_HOOK = 'mdadm_udev'  # the package is mdadm
 
 
 class Initramfs:
 	# what the install puts into mkinitcpio.conf before building the image.
-	# The add_*/drop_* methods reorder the lists as the layout demands
+	# The add_* methods extend the hooks as the layout demands
 	# (sd-encrypt, lvm2, mdadm_udev); keyfiles append to files directly.
 	# build() writes them and runs mkinitcpio
 	def __init__(self) -> None:
@@ -41,6 +42,21 @@ class Initramfs:
 		if not SysInfo.is_x86_64():
 			self.hooks.remove('microcode')
 
+	def add_layout(self, disk_config: DiskLayoutConfiguration) -> None:
+		enc = disk_config.disk_encryption
+
+		if disk_config.lvm_config:
+			self.add_lvm()
+			types = {EncryptionType.LVM_ON_LUKS, EncryptionType.LUKS_ON_LVM}
+			if enc and enc.encryption_type in types:
+				self.add_encrypt(before=LVM)
+			return
+
+		if disk_config.on_raid():
+			self.add_raid()
+		if enc and any(p in enc.partitions for p in disk_config.filesystems()):
+			self.add_encrypt()
+
 	def add_lvm(self) -> None:
 		# after block so the volume group's device is online before lvm2
 		# activates it; add_encrypt(before=LVM) then slots sd-encrypt in
@@ -51,9 +67,9 @@ class Initramfs:
 	def add_raid(self) -> None:
 		# after block so the member devices are online, before sd-encrypt and
 		# filesystems: both need /dev/mdN to already exist
-		if RAID not in self.hooks:
-			debug(f'Inserting {RAID} hook after block')
-			self.hooks.insert(self.hooks.index('block') + 1, RAID)
+		if RAID_HOOK not in self.hooks:
+			debug(f'Inserting {RAID_HOOK} hook after block')
+			self.hooks.insert(self.hooks.index('block') + 1, RAID_HOOK)
 
 	def add_encrypt(self, before: str = 'filesystems') -> None:
 		if 'sd-encrypt' not in self.hooks:

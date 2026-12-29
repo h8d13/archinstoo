@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Self, TypedDict, override
 
 if TYPE_CHECKING:
 	import builtins
-	from collections.abc import Callable
+	from collections.abc import Callable, Sequence
 
 	from parted import Disk, Geometry, Partition
 
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.firmware import Arch
+from archinstoo.lib.models.packages import FIDO2_PACKAGES, LVM_PACKAGES, RAID_PACKAGES
 from archinstoo.lib.models.users import Password
 from archinstoo.lib.output import debug, warn
 
@@ -358,6 +359,40 @@ class DiskLayoutConfiguration:
 			config.btrfs_options = BtrfsOptions.parse_arg(btrfs_arg)
 
 		return config
+
+	def filesystems(self) -> Sequence[PartitionModification | LvmVolume]:
+		# what the target runs on. With LVM that is the volumes alone, the
+		# partitions under them are PVs
+		if self.lvm_config:
+			return self.lvm_config.get_all_volumes()
+		return [
+			part
+			for mod in self.device_modifications
+			for part in mod.partitions
+			if part.fs_type and not part.is_delete()
+		]
+
+	def fs_types(self) -> list[FilesystemType]:
+		return [vol.fs_type for vol in self.filesystems() if vol.fs_type]
+
+	def on_raid(self) -> bool:
+		return any(
+			isinstance(vol, PartitionModification) and vol.on_raid
+			for vol in self.filesystems()
+		)
+
+	def packages(self) -> list[str]:
+		# what the base system needs to assemble, unlock and mount this layout
+		packages = [
+			pkg for fs in self.fs_types() if (pkg := fs.installation_pkg)
+		]
+		if self.lvm_config:
+			packages.extend(LVM_PACKAGES)
+		if self.on_raid():
+			packages.extend(RAID_PACKAGES)
+		if self.disk_encryption and self.disk_encryption.fido2_device:
+			packages.extend(FIDO2_PACKAGES)
+		return packages
 
 	def has_default_btrfs_vols(self) -> bool:
 		# btrfs on LVM carries its subvolumes on the LV
