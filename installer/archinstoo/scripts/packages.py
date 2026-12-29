@@ -61,7 +61,7 @@ def perform_installation(
 
 		# Applications
 		if app_config := config.app_config:
-			install_applications(installation, app_config, None)
+			install_applications(installation, app_config)
 
 		# Profile (desktop environment, etc.)
 		if profile_config := config.profile_config:

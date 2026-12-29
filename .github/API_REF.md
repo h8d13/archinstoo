@@ -70,7 +70,7 @@ flag for an enum, the way `firewall`/`management` do.
    (below).
 3. [application_handler.py](https://github.com/h8d13/archinstoo/blob/master/installer/archinstoo/lib/applications/application_handler.py):
    one row in `CATEGORIES`, `Category('media_codecs_config', MediaCodecsApp)`.
-   Row order is install order (apps run before bootloader, after users).
+   Row order is install order (apps run before bootloader).
    The handler installs a category when its one field is set (flag on, a
    choice made, a non-empty list): a flag App gets `install(install_session)`,
    a choice App `install(install_session, config)`. The same row is the

@@ -21,7 +21,6 @@ from .cat.thunderbolt import ThunderboltApp
 if TYPE_CHECKING:
 	from archinstoo.lib.installer import Installer
 	from archinstoo.lib.models.applications import ApplicationConfiguration
-	from archinstoo.lib.models.users import User
 
 
 @dataclass(frozen=True)
@@ -31,21 +30,19 @@ class Category:
 	app: type[Any]
 	# schema.toml section, where it is not the key less its _config
 	section: str = ''
-	# install() also takes the users (audio enables per-user units)
-	users: bool = False
 
 	@property
 	def name(self) -> str:
 		return self.section or self.key.removesuffix('_config')
 
 
-# every application category, in install order (apps run before bootloader,
-# after users). install_applications walks this and so do the app sections of
+# every application category, in install order (apps run before
+# bootloader). install_applications walks this and so do the app sections of
 # schema.toml (schema_gen._app_sections), so a category is registered here once
 CATEGORIES: tuple[Category, ...] = (
 	Category('bluetooth_config', BluetoothApp),
 	Category('thunderbolt_config', ThunderboltApp),
-	Category('audio_config', AudioApp, users=True),
+	Category('audio_config', AudioApp),
 	Category('media_codecs_config', MediaCodecsApp),
 	Category('flatpak_config', FlatpakApp),
 	Category('power_management_config', PowerManagementApp),
@@ -63,7 +60,6 @@ CATEGORIES: tuple[Category, ...] = (
 def install_applications(
 	install_session: Installer,
 	app_config: ApplicationConfiguration,
-	users: list[User] | None = None,
 ) -> None:
 	info('Installing applications', step=True)
 
@@ -80,7 +76,5 @@ def install_applications(
 
 		if isinstance(value, bool):
 			cat.app().install(install_session)
-		elif cat.users:
-			cat.app().install(install_session, config, users)
 		else:
 			cat.app().install(install_session, config)

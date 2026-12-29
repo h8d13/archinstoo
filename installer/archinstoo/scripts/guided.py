@@ -127,8 +127,6 @@ def perform_installation(
 		if config.sysctl and config.sysctl.enabled:
 			installation.setup_sysctl(config.sysctl)
 
-		# Create users before applications i.e audio needs
-		# user(s) for pipewire config
 		if config.auth_config and config.auth_config.users:
 			installation.create_users(
 				config.auth_config.users,
@@ -139,8 +137,7 @@ def perform_installation(
 		# Install applications before bootloader so kernel params (e.g.
 		# AppArmor LSM) are included
 		if app_config := config.app_config:
-			users = config.auth_config.users if config.auth_config else None
-			install_applications(installation, app_config, users)
+			install_applications(installation, app_config)
 
 		boot_config = config.bootloader_config
 		# before the bootloader: grub-mkconfig runs once and needs
