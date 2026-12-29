@@ -8,8 +8,8 @@
 # Contributor: Demostanis Worlds <demostanis@protonmail.com>
 
 pkgname=archinstoo
-pkgver=0.1.18
-pkgrel=3
+pkgver=0.1.19
+pkgrel=0
 pkgdesc="Archinstall revamped"
 arch=(any)
 url="https://github.com/h8d13/archinstoo"

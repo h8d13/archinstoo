@@ -7,6 +7,43 @@ Historical changes/commits before I went rogue:
 > This means that its always labeled as "Alpha" and recommend latest.
 > Simply because of the true evolving state of Arch-based systems.
 
+## 0.1.19-0
+
+	- `--pretty` (#348): the install log in a box under the logo,
+	  with a count of the packages installed so far. Opt-in
+	- Menu (#347, #349)
+		- System groups kernel, headers, bootloader, firmware,
+		  swap and sysctl; General groups locales, hostname,
+		  network, timezone and time sync. Saved configs keep
+		  their keys
+		- headers are no longer asked for after resetting the
+		  kernels, sysctl opens the editor only for custom entries
+		- Pacman config previews misc options and parallel
+		  downloads
+	- Snapshots (#333, #334)
+		- `snapper rollback` boots the rolled back root on every
+		  loader (upstream #4900), only GRUB did
+		- going back across a kernel update, with Snapper or
+		  Timeshift, rebuilds the boot files: it stopped in
+		  emergency mode
+		- only offered on the default btrfs layout
+	- Encryption (#345): partitions such as `/srv` get their
+	  crypttab entry beside a plain or btrfs root, and in
+	  `minimal`. The boot timed out into emergency mode
+	- LVM and H2T
+		- a new LV is looked up within its own VG (upstream
+		  #4899): the same LV name in another VG hung the install
+		- a VG (#325) or LUKS mapper (#329) name in use off the
+		  target disk is refused before the wipe
+		- mounts and VGs on the target are taken down before
+		  wipefs (#327, #328), a failed `vgchange -an` no longer
+		  removes mappers by name: it could be the host's root
+	- Profiles: `umbriel` as a compositor for `noctalia`
+	- `grimoire` sync (AUR builder)
+	- Code moves (#331, #344, #345), no behaviour change intended
+		- base package set to `pm/base.py`, the disk config
+		  answers for its packages, filesystems and encryption
+
 ## 0.1.18-3
 
 	- Boot and disk
