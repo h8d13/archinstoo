@@ -1976,6 +1976,16 @@ class DiskEncryption:
 			p.luks_mapper for p in self.partitions
 		)
 
+	def slot_limits(self, part: PartitionModification) -> tuple[int | None, int]:
+		# (pbkdf memory, iter time) of a keyslot: the BOOT_ overrides for /boot,
+		# else no memory cap and the user's iter time
+		if not part.is_boot():
+			return None, self.iter_time
+		return (
+			BOOT_PBKDF_MEMORY if self.pbkdf.is_argon2 else None,
+			BOOT_ITER_TIME,
+		)
+
 	def encrypted_dev_paths(self) -> list[Path]:
 		# the LUKS containers a keyslot is added to: partitions for LUKS and
 		# LVM-on-LUKS, the volumes for LUKS-on-LVM

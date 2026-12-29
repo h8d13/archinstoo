@@ -3,8 +3,6 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.disk.luks import KEYFILE_DIR, Luks2
 from archinstoo.lib.models.device import (
-	BOOT_ITER_TIME,
-	BOOT_PBKDF_MEMORY,
 	DiskEncryption,
 	EncryptionType,
 )
@@ -76,22 +74,10 @@ class KeyFileGenerator:
 				debug(f'Creating crypttab entry: {part_mod.dev_path}')
 				# pre-opened: no passphrase to derive from
 				if root_is_encrypted and not part_mod.luks_mapper:
-					# GRUB has limited memory for argon2 decryption;
-					# constrain the keyfile slot too
-					# so GRUB can handle it
-					is_boot = part_mod.is_boot()
-					uses_argon2 = (
-						self._disk_encryption.pbkdf.is_argon2
-					)
-					pbkdf_memory = (
-						BOOT_PBKDF_MEMORY
-						if is_boot and uses_argon2
-						else None
-					)
-					iter_time = (
-						BOOT_ITER_TIME
-						if is_boot
-						else self._disk_encryption.iter_time
+					pbkdf_memory, iter_time = (
+						self._disk_encryption.slot_limits(
+							part_mod
+						)
 					)
 					luks_handler.create_keyfile(
 						self.target,
