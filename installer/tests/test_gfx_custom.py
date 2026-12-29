@@ -152,15 +152,26 @@ def test_preset_driver_carries_no_list() -> None:
 	assert plain.gfx_packages == []
 
 
-@pytest.mark.parametrize('driver', [d for d in GfxDriver if d is not GfxDriver.Custom])
-@pytest.mark.parametrize('kernels', [['linux'], ['linux-zen']])
-def test_presets_match_the_count_mirror(driver: GfxDriver, kernels: list[str]) -> None:
-	# no host input: the install set and the counted set are the same table
-	installed = {p.value for p in driver.gfx_packages(kernels)}
-	if GfxPackage.NvidiaOpenDkms in driver.gfx_packages(kernels):
-		installed |= {f'{k}-headers' for k in kernels}
+@pytest.mark.parametrize('driver', list(GfxDriver))
+@pytest.mark.parametrize(
+	'kernels', [['linux'], ['linux-zen'], ['linux', 'linux-lts', 'linux-zen']]
+)
+def test_count_matches_what_the_driver_install_straps(
+	driver: GfxDriver, kernels: list[str]
+) -> None:
+	# headers included: a dkms module without them never builds
+	picks = HYBRID if driver is GfxDriver.Custom else []
+	installed: list[str] = []
+	session = SimpleNamespace(
+		kernels=kernels, add_additional_packages=installed.extend
+	)
 
-	assert _resolve._gfx_packages(driver.value, [], kernels) == installed
+	ProfileHandler().install_gfx_driver(session, driver, picks)  # type: ignore[arg-type]
+
+	counted = _resolve._gfx_packages(
+		driver.value, [p.value for p in picks], kernels
+	)
+	assert counted == set(installed)
 
 
 @pytest.mark.parametrize(

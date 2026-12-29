@@ -1,32 +1,41 @@
-# wipefs erases the PV label pvs uses to find the disk's VGs: a VG looked up
-# after it is missed and its LV force-removed while active
-
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
+
+import pytest
 
 from archinstoo.lib.disk import device_handler as dh
 from archinstoo.lib.disk.luks import Luks2
 
 if TYPE_CHECKING:
-	import pytest
+	from pathlib import Path
 
 
-def test_vgs_deactivated_before_wipefs(monkeypatch: pytest.MonkeyPatch) -> None:
-	calls: list[str] = []
-	handler = dh.DeviceHandler.__new__(dh.DeviceHandler)
-	monkeypatch.setattr(
-		handler, 'lvm_deactivate_vgs_on_device', lambda _: calls.append('vgs')
-	)
-	monkeypatch.setattr(handler, 'wipefs', lambda p: calls.append(f'wipefs {p}'))
-	monkeypatch.setattr(handler, '_wipe', lambda _: None)
+@pytest.mark.parametrize('lvm2', [True, False])
+def test_wipe_dev(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lvm2: bool) -> None:
+	# files for devices: opened for writing they end up empty
+	disk, part = tmp_path / 'vda', tmp_path / 'vda2'
+	for path in (disk, part):
+		path.write_bytes(b'data')
+	ran: list[str] = []
+
+	def command(cmd: str) -> bytes:
+		ran.append(cmd)
+		return b'  vg0 /dev/vda\n  hostvg /dev/sdz9\n'
+
+	monkeypatch.setattr(dh, 'SysCommand', command)
+	monkeypatch.setattr(dh, 'which', lambda name: name if lvm2 else None)
 	monkeypatch.setattr(Luks2, 'is_luks', lambda _: False)
-
-	part = SimpleNamespace(path=Path('/dev/vda2'))
-	disk = SimpleNamespace(
-		device_info=SimpleNamespace(path=Path('/dev/vda')),
-		partition_infos=[part],
+	device = SimpleNamespace(
+		device_info=SimpleNamespace(path=disk),
+		partition_infos=[SimpleNamespace(path=part)],
 	)
-	handler.wipe_dev(disk)  # type: ignore[arg-type]
 
-	assert calls == ['vgs', 'wipefs /dev/vda2']
+	dh.DeviceHandler.__new__(dh.DeviceHandler).wipe_dev(device)  # type: ignore[arg-type]
+
+	# the VG goes first: wipefs erases the PV label pvs finds it by, and its
+	# LV would be force-removed while active. lvm2 is an optdepend: without it
+	# a plain disk still has to wipe
+	teardown = ['pvs --noheadings -o vg_name,pv_name', 'vgchange -an vg0']
+	assert ran == [*(teardown if lvm2 else []), f'wipefs --all --force {part}']
+	for path in (disk, part):
+		assert path.read_bytes() == b''

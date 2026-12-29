@@ -8,6 +8,8 @@
 import ast
 import importlib.machinery
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from types import ModuleType
@@ -121,7 +123,8 @@ def test_resolve_walks_the_picks() -> None:
 		| set(SCHEMA['cpu_scheduler']['packages'])
 		| {'htop', 'git'}
 	)
-	assert _resolve._application_packages(app) == expected
+	bare = _resolve.collect({})
+	assert _resolve.collect({'app_config': app}) - bare == expected - bare
 
 
 @pytest.mark.parametrize(
@@ -397,7 +400,8 @@ def test_resolve_skips_deleted_partitions() -> None:
 			}
 		]
 	}
-	assert _resolve._filesystem_packages(disk) == {'xfsprogs'}
+	bare = _resolve.collect({})
+	assert _resolve.collect({'disk_config': disk}) - bare == {'xfsprogs'}
 
 
 _DEFAULT_ROOT = [{'name': '@', 'mountpoint': '/'}]
@@ -720,19 +724,25 @@ def test_nvgen_toml_tracks_code_packages() -> None:
 	)
 
 
-def test_nvgen_shares_the_installer_modules() -> None:
-	# NVGEN path-loads lib/schema.py and lib/pm/groups.py rather than keeping
-	# its own loader and group expansion; those copies are what drifted before.
-	# also proves both modules stay loadable without the archinstoo runtime
-	nvgen = _load_nvgen()
-	assert Path(schema.__file__) == nvgen.SCHEMA_MODULE, (
-		f'NVGEN loads a different schema module: {nvgen.SCHEMA_MODULE}'
-	)
-	assert Path(groups.__file__) == nvgen.GROUPS_MODULE, (
-		f'NVGEN loads a different groups module: {nvgen.GROUPS_MODULE}'
-	)
-	assert nvgen.schema_mod.SCHEMA == SCHEMA
-	assert nvgen.groups_mod.parse(_SGG_OUTPUT) == groups.parse(_SGG_OUTPUT)
+def test_nvgen_runs_without_the_installer_runtime(tmp_path: Path) -> None:
+	# -I -S: neither archinstoo nor site-packages importable. NVGEN path-loads
+	# lib/schema.py and lib/pm/groups.py, so both have to stay stdlib only
+	pacman = tmp_path / 'pacman'
+	pacman.write_text('#!/bin/sh\necho "mate caja"\necho "mate marco"\n')
+	pacman.chmod(0o755)
+
+	toml = subprocess.run(  # noqa: S603 - fixed argv
+		[sys.executable, '-I', '-S', _NVDIR / 'NVGEN', 'gen', '--stdout'],
+		env={'PATH': str(tmp_path)},
+		capture_output=True,
+		text=True,
+		check=True,
+	).stdout
+
+	tracked = set(tomllib.loads(toml))
+	# a group is tracked by its members, a package as itself
+	assert {'caja', 'marco', *SCHEMA['base']['packages']} <= tracked
+	assert 'mate' not in tracked
 
 
 # -- pacman groups (lib/pm/groups.py) ----------------------------------------

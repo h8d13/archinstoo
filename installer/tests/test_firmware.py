@@ -88,18 +88,21 @@ def test_sound_firmware_from_loaded_modules(
 	) == (sof, alsa)
 
 
-def test_is_vm_forks_once(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(('virt', 'is_vm'), [(b'none\n', False), (b'kvm\n', True)])
+def test_is_vm_forks_once(
+	monkeypatch: pytest.MonkeyPatch, virt: bytes, is_vm: bool
+) -> None:
 	# gates microcode and the firmware default
 	calls: list[str] = []
 
 	def fake_syscommand(cmd: str) -> list[bytes]:
 		calls.append(cmd)
-		return [b'none']
+		return [virt]
 
 	monkeypatch.setattr(hardware, 'SysCommand', fake_syscommand)
 	info = hardware._SysInfo()
 
-	assert (info.is_vm, info.is_vm, info.is_vm) == (False, False, False)
+	assert (info.is_vm, info.is_vm) == (is_vm, is_vm)
 	assert calls == ['systemd-detect-virt']
 
 

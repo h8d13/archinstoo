@@ -6,7 +6,6 @@
 # normalized-codeset alias for codeset-less names (glibc locarchive.c).
 # All entries below are verbatim from /usr/share/i18n/SUPPORTED.
 
-import shutil
 import xml.etree.ElementTree as ET
 from typing import TYPE_CHECKING
 
@@ -16,8 +15,8 @@ from archinstoo.lib.exceptions import FetchError, SysCallError
 from archinstoo.lib.installer import Installer
 from archinstoo.lib.localization import catalog, locale_menu
 from archinstoo.lib.models.localization import LocaleConfiguration
+from archinstoo.lib.utils import paths
 from archinstoo.lib.utils.host import Host
-from archinstoo.lib.utils.paths import data_paths
 
 _DATA_PATHS = 'archinstoo.lib.localization.catalog.data_paths'
 
@@ -633,16 +632,16 @@ def test_preselected_layout_can_be_cleared_back_to_none(
 	menu = locale_menu.LocaleMenu(
 		LocaleConfiguration('be-latin1', 'en_US.UTF-8', 'UTF-8')
 	)
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'be'
-
-	monkeypatch.setattr(locale_menu, 'select_xkb_layout', lambda preset=None: '')
-	assert not menu._select_xkb_layout('be')
-
 	layout_item = menu._menu_item_group.find_by_key('xkb_layout')
-	layout_item.value = ''
-	assert not menu._menu_item_group.find_by_key('xkb_variant').enabled
+	assert layout_item.value == 'be'
+	assert layout_item.action
 
+	# as the menu does on Enter
+	monkeypatch.setattr(locale_menu, 'select_xkb_layout', lambda _preset: '')
+	layout_item.value = layout_item.action(layout_item.value)
 	menu.sync_all_to_config()
+
+	assert not menu._menu_item_group.find_by_key('xkb_variant').enabled
 	assert not menu._locale_conf.xkb_layout
 	assert not menu._locale_conf.xkb_variant
 
@@ -672,53 +671,47 @@ def test_host_keymap_probe_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_setting_the_host_keymap_drops_the_cached_probe(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	calls: list[str] = []
+	keymap = 'us'
 
-	def fake_syscommand(cmd: str, **_kwargs: object) -> None:
-		calls.append(cmd)
-		if 'status' in cmd:
-			raise SysCallError('no localectl here')
+	def localectl(cmd: str, **_kwargs: object) -> bytes:
+		nonlocal keymap
+		if 'set-keymap' in cmd:
+			keymap = cmd.rsplit(maxsplit=1)[-1]
+		return f'System Locale: LANG=C\n    VC Keymap: {keymap}\n'.encode()
 
-	monkeypatch.setattr(catalog, 'SysCommand', fake_syscommand)
+	monkeypatch.setattr(catalog, 'SysCommand', localectl)
 	monkeypatch.setattr(Host, 'running_from_host', lambda: False)
 	monkeypatch.setattr(catalog, 'verify_keyboard_layout', lambda layout: True)
 	catalog.get_kb_layout.cache_clear()
-
-	catalog.get_kb_layout()
-	assert catalog.set_kb_layout('be-latin1')
-	catalog.get_kb_layout()
-
-	# probe, set-keymap, probe again: the second read is not the stale one
-	assert [c.split()[1] for c in calls] == [
-		'--no-pager',
-		'set-keymap',
-		'--no-pager',
-	]
-
-	catalog.get_kb_layout.cache_clear()
+	try:
+		assert catalog.get_kb_layout() == 'us'
+		assert catalog.set_kb_layout('be-latin1')
+		assert catalog.get_kb_layout() == 'be-latin1'
+	finally:
+		catalog.get_kb_layout.cache_clear()
 
 
+# lib/: fedora keeps kbd keymaps and fonts in /usr/lib/kbd, no share/ at all
+@pytest.mark.parametrize('data', ['share', 'lib'])
 def test_kbd_model_map_found_off_localectl(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str
 ) -> None:
 	# a store based distro (NixOS) has no /usr/share at all, but localectl
 	# resolves into the systemd package, whose share/ carries the map
 	prefix = tmp_path / 'nix/store/abc-systemd-260'
 	(prefix / 'bin').mkdir(parents=True)
 	(prefix / 'bin/localectl').write_text('')
-	(prefix / 'share/systemd').mkdir(parents=True)
-	(prefix / 'share/systemd/kbd-model-map').write_text(_MODEL_MAP)
+	# a name no host has in /usr, which would win over the prefix
+	monkeypatch.setattr(catalog, '_KBD_MODEL_MAP', 'systemd/test-model-map')
+	(prefix / data / 'systemd').mkdir(parents=True)
+	(prefix / data / 'systemd/test-model-map').write_text(_MODEL_MAP)
+	monkeypatch.setattr(paths, 'which', lambda name: str(prefix / 'bin' / name))
 
-	monkeypatch.setattr(shutil, 'which', lambda name: str(prefix / 'bin' / name))
 	catalog._kbd_model_map.cache_clear()
-
-	# /usr/share comes first and is not there, so the prefix candidate wins
-	assert (
-		str(data_paths('localectl', 'systemd/kbd-model-map')[0])
-		== '/usr/share/systemd/kbd-model-map'
-	)
-	assert catalog.xkb_from_keymap('be-latin1') == ('be', '')
-	catalog._kbd_model_map.cache_clear()
+	try:
+		assert catalog.xkb_from_keymap('be-latin1') == ('be', '')
+	finally:
+		catalog._kbd_model_map.cache_clear()
 
 
 def test_no_kbd_model_map_anywhere_is_not_an_error(
@@ -789,18 +782,3 @@ def test_keymap_and_font_lists_never_come_back_empty(
 
 	assert catalog.list_keyboard_languages() == ['us']
 	assert catalog.list_console_fonts() == ['default8x16']
-
-
-def test_data_paths_cover_fedoras_usr_lib(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# fedora keeps kbd keymaps and fonts in /usr/lib/kbd, with no /usr/share/kbd
-	# at all, so share/ alone finds nothing there
-	prefix = tmp_path / 'usr'
-	(prefix / 'bin').mkdir(parents=True)
-	(prefix / 'bin/loadkeys').write_text('')
-	monkeypatch.setattr(shutil, 'which', lambda name: str(prefix / 'bin' / name))
-
-	candidates = [str(p) for p in data_paths('loadkeys', 'kbd/keymaps')]
-	assert '/usr/share/kbd/keymaps' in candidates
-	assert '/usr/lib/kbd/keymaps' in candidates
