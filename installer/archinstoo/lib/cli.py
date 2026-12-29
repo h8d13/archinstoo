@@ -49,6 +49,7 @@ class Arguments:
 	advanced: bool = False
 	clean: bool = False
 	silent: bool = False
+	pretty: bool = False
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -160,6 +161,12 @@ def build_parser() -> argparse.ArgumentParser:
 			'Install straight from --config with no menus or prompts '
 			'(unattended)'
 		),
+	)
+	parser.add_argument(
+		'--pretty',
+		action='store_true',
+		default=False,
+		help='Shows the install log in a box under the logo (guided)',
 	)
 	parser.add_argument(
 		'--version',
