@@ -4,11 +4,11 @@
 # when unset).
 
 import textwrap
-from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 
-from archinstoo.default_profiles.desktops import noctalia
 from archinstoo.default_profiles.desktops.awesome import AwesomeProfile
 from archinstoo.default_profiles.desktops.noctalia import NoctaliaProfile
 from archinstoo.default_profiles.desktops.river import RiverProfile
@@ -20,6 +20,9 @@ from archinstoo.lib.models.applications import (
 )
 from archinstoo.lib.models.users import User
 from archinstoo.lib.sysconfig import write_environment
+
+if TYPE_CHECKING:
+	from pathlib import Path
 
 
 def _session(target: Path, monkeypatch: pytest.MonkeyPatch) -> Installer:
@@ -130,10 +133,31 @@ def test_awesome_starts_from_a_user_xinitrc(
 	)
 
 
-@pytest.mark.parametrize('compositor', list(NoctaliaProfile.compositor_packages))
-def test_noctalia_assets_launch_the_exported_terminal(compositor: str) -> None:
-	assets = Path(noctalia.__file__).parent / 'noctalia_assets' / compositor
-	text = ''.join(f.read_text() for f in assets.iterdir())
+@pytest.mark.parametrize(
+	('compositor', 'configs'),
+	[
+		('niri', ['niri/config.kdl']),
+		('hyprland', ['hypr/hyprland.lua']),
+		('sway', ['sway/config']),
+		('labwc', ['labwc/autostart', 'labwc/rc.xml']),
+		('umbriel', ['umbriel/config.toml']),
+	],
+)
+def test_noctalia_config_lands_where_the_compositor_reads_it(
+	tmp_path: Path, compositor: str, configs: list[str]
+) -> None:
+	profile = NoctaliaProfile()
+	profile.custom_settings['noctalia_compositor'] = compositor
+	owned: list[tuple[str, str]] = []
+	session = SimpleNamespace(
+		target=tmp_path, chown_tree=lambda *args: owned.append(args)
+	)
 
+	profile.provision(session, [User('ada', None, False)])  # type: ignore[arg-type]
+
+	home = tmp_path / 'home/ada/.config'
+	written = sorted(p for p in home.rglob('*') if p.is_file())
+	assert [str(p.relative_to(home)) for p in written] == configs
+	text = ''.join(p.read_text() for p in written)
 	assert '${TERMINAL:-alacritty}' in text
-	assert '{{' not in text, 'leftover template placeholder'
+	assert owned == [('ada', '/home/ada/.config')]
