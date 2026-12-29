@@ -31,7 +31,7 @@ def show_menu(config: ArchConfig, _args: Arguments) -> None:
 		# also enables session-only theme
 		global_menu.set_enabled('__config__', True)
 
-		global_menu.run(additional_title='- Format mode')
+		global_menu.run()
 
 
 def perform_installation(

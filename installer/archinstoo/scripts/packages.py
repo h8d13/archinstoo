@@ -37,7 +37,7 @@ def show_menu(config: ArchConfig, _args: Arguments) -> None:
 		# Skip mandatory checks
 		global_menu.set_mandatory('disk_config', False)
 
-		global_menu.run(additional_title='- Pkgs mode')
+		global_menu.run()
 
 
 def perform_installation(

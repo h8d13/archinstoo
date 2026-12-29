@@ -43,7 +43,7 @@ def show_menu(config: ArchConfig, args: Arguments) -> None:
 			global_menu.set_enabled('aur_packages', False)
 			global_menu.set_enabled('custom_commands', False)
 
-		global_menu.run(additional_title='- Guided mode')
+		global_menu.run()
 
 
 def perform_installation(
