@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Self
 from archinstoo.lib import checkpoints, chroot, host_services, sysconfig, systemd
 from archinstoo.lib.authentication import accounts
 from archinstoo.lib.bootloader.install import BootloaderInstaller
-from archinstoo.lib.disk import snapshots
 from archinstoo.lib.disk.cleanup import teardown_layout
 from archinstoo.lib.disk.cryptenroll import enroll_fido2
 from archinstoo.lib.disk.device_handler import DeviceHandler
@@ -12,6 +11,7 @@ from archinstoo.lib.disk.fstab import write_fstab
 from archinstoo.lib.disk.keyfiles import KeyFileGenerator
 from archinstoo.lib.disk.mdadm import write_mdadm_conf
 from archinstoo.lib.disk.mount import LayoutMounter
+from archinstoo.lib.disk.snapshots import SnapshotInstaller
 from archinstoo.lib.exceptions import DiskError, SysCallError
 from archinstoo.lib.kernel.initramfs import Initramfs
 from archinstoo.lib.kernel.swap import setup_swapfile
@@ -25,8 +25,9 @@ from archinstoo.lib.models.device import (
 )
 from archinstoo.lib.models.kernel import DEFAULT_KERNEL
 from archinstoo.lib.output import copy_artifacts, debug, error, info, warn
-from archinstoo.lib.pm import Pacman, mirrors
+from archinstoo.lib.pm import Pacman
 from archinstoo.lib.pm.base import strap_base
+from archinstoo.lib.pm.mirrorlist import set_mirrors
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -171,7 +172,7 @@ class Installer:
 	def set_mirrors(
 		self, pacman_configuration: PacmanConfiguration, on_target: bool = False
 	) -> None:
-		mirrors.set_mirrors(self, pacman_configuration, on_target)
+		set_mirrors(self.target, pacman_configuration, on_target)
 
 	def genfstab(self) -> None:
 		write_fstab(self.target, self._fstab_entries)
@@ -274,12 +275,12 @@ class Installer:
 	def setup_btrfs_snapshot(self, bootloader: Bootloader | None = None) -> None:
 		# no-op unless the layout has a snapshot tool picked
 		if snapshot_type := self._disk_config.btrfs_snapshot_type():
-			snapshots.setup_btrfs_snapshot(
+			SnapshotInstaller(
 				self,
 				snapshot_type,
 				bootloader,
 				rollback=self._disk_config.snapper_rollback(bootloader),
-			)
+			).install()
 
 	def setup_swap(self, config: SwapConfiguration) -> None:
 		if config.zram:
@@ -319,10 +320,12 @@ class Installer:
 		privilege_escalation: PrivilegeEscalation
 		| None = PrivilegeEscalation.Sudo,
 	) -> None:
-		accounts.create_users(self, users, privilege_escalation)
+		if not isinstance(users, list):
+			users = [users]
+		accounts.UserCreator(self, users, privilege_escalation).create()
 
 	def set_user_password(self, user: User) -> bool:
-		return accounts.set_user_password(self, user)
+		return accounts.set_user_password(self.target, user)
 
 	def lock_root_account(self) -> bool:
 		return accounts.lock_root_account(self)
@@ -334,7 +337,7 @@ class Installer:
 		return configure.set_locale(self, locale_config)
 
 	def set_vconsole(self, locale_config: LocaleConfiguration) -> None:
-		configure.set_vconsole(self, locale_config)
+		configure.set_vconsole(self.target, locale_config)
 
 	def set_keyboard(self, locale_config: LocaleConfiguration) -> bool:
 		return configure.set_keyboard(self, locale_config)

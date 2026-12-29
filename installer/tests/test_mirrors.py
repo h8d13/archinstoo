@@ -4,7 +4,6 @@
 import io
 import json
 import urllib.request
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from archinstoo.lib.models.mirrors import (
@@ -13,7 +12,7 @@ from archinstoo.lib.models.mirrors import (
 	PacmanConfiguration,
 )
 from archinstoo.lib.pm import config as pm_config
-from archinstoo.lib.pm import mirrors
+from archinstoo.lib.pm import mirrorlist
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -75,11 +74,11 @@ def test_mirrorlist_from_the_status_feed(
 		etc.mkdir(parents=True)
 		(etc / 'pacman.conf').write_text('[options]\n[core]\n')
 	(target / 'etc/pacman.d').mkdir()
-	for module in (pm_config, mirrors):
+	for module in (pm_config, mirrorlist):
 		monkeypatch.setattr(module, 'live', lambda path: live / path.name)
-	monkeypatch.setattr(mirrors._MirrorCache, 'data', {})
-	monkeypatch.setattr(mirrors._MirrorCache, 'is_remote', False)
-	monkeypatch.setattr(mirrors, 'fetch_data_from_url', lambda _: STATUS)
+	monkeypatch.setattr(mirrorlist._MirrorCache, 'data', {})
+	monkeypatch.setattr(mirrorlist._MirrorCache, 'is_remote', False)
+	monkeypatch.setattr(mirrorlist, 'fetch_data_from_url', lambda _: STATUS)
 	fetched: list[str] = []
 
 	def core_db(req: urllib.request.Request, *_: object) -> io.BytesIO:
@@ -88,7 +87,7 @@ def test_mirrorlist_from_the_status_feed(
 
 	monkeypatch.setattr(urllib.request, 'urlopen', core_db)
 
-	regions = mirrors.MirrorListHandler().get_mirror_regions()
+	regions = mirrorlist.MirrorListHandler().get_mirror_regions()
 	assert [(r.name, len(r.urls)) for r in regions] == [
 		('Germany', 2),
 		('Worldwide', 1),
@@ -98,19 +97,18 @@ def test_mirrorlist_from_the_status_feed(
 		mirror_regions=[MirrorRegion('Germany', [])],
 		custom_servers=[CustomServer('https://lan/$repo')],
 	)
-	installation = SimpleNamespace(target=target)
-	mirrors.set_mirrors(installation, config)  # type: ignore[arg-type]
+	mirrorlist.set_mirrors(target, config)
 
 	custom = '## Custom Servers\nServer = https://lan/$repo\n\n'
 	assert (live / 'mirrorlist').read_text() == custom + FAST_FIRST
 	# measured once: listing the region again fetches no core.db
 	assert len(fetched) == 2
-	mirrors.MirrorListHandler().regions_config(
+	mirrorlist.MirrorListHandler().regions_config(
 		config.mirror_regions, speed_sort=True
 	)
 	assert len(fetched) == 2
 
-	mirrors.set_mirrors(installation, config, on_target=True)  # type: ignore[arg-type]
-	mirrorlist = (target / 'etc/pacman.d/mirrorlist').read_text()
-	assert mirrorlist.startswith(custom)
-	assert 'https://fast.example.org/' in mirrorlist
+	mirrorlist.set_mirrors(target, config, on_target=True)
+	written = (target / 'etc/pacman.d/mirrorlist').read_text()
+	assert written.startswith(custom)
+	assert 'https://fast.example.org/' in written

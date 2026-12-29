@@ -13,6 +13,10 @@ Historical changes/commits before I went rogue:
 		- the kernel headers prompt sits in `kernel/selectors.py`
 		  with the other kernel pickers
 		- `interactions/` drops re-exports nothing imported
+		- user creation and snapshot setup are classes:
+		  `UserCreator`, `SnapshotInstaller`
+		- the mirrorlist handling moves from the menus in
+		  `pm/mirrors.py` to `pm/mirrorlist.py`
 
 ## 0.1.19-0
 

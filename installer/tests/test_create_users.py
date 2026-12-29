@@ -38,11 +38,11 @@ def _create(
 		pacman=SimpleNamespace(strap=strapped.extend),
 		arch_chroot=commands.append,
 	)
-	accounts.create_users(
+	accounts.UserCreator(
 		installation,  # type: ignore[arg-type]
-		User(username, password, True),
+		[User(username, password, True)],
 		priv_esc,
-	)
+	).create()
 	assert commands == [['useradd', '-m', '-G', 'wheel', username]]
 
 	# every file under the target's etc, with what it holds

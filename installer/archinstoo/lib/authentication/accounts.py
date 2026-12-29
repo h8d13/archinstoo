@@ -12,6 +12,8 @@ from archinstoo.lib.output import debug, error, info, warn
 from archinstoo.lib.utils.paths import LPath
 
 if TYPE_CHECKING:
+	from pathlib import Path
+
 	from archinstoo.lib.installer import Installer
 
 # on the running system; under a target, relative_to_root()
@@ -19,37 +21,6 @@ DOAS_CONF: Final = LPath('/etc/doas.conf')
 SUDOERS_DIR: Final = LPath('/etc/sudoers.d')
 # makepkg.conf as pacman ships it: sudo when installed, su otherwise
 PACMAN_AUTH_UNSET: Final = '#PACMAN_AUTH=()'
-
-
-def _enable_sudo(installation: Installer, user: User, group: bool = False) -> None:
-	info(f'Enabling sudo permissions for {user.username}')
-
-	sudoers_dir = installation.target / SUDOERS_DIR.relative_to_root()
-
-	# Creates directory if not exists
-	if not sudoers_dir.exists():
-		sudoers_dir.mkdir(parents=True)
-		# Guarantees sudoer confs directory recommended perms
-		sudoers_dir.chmod(0o440)
-		# Appends a reference to the sudoers file, because if we are here
-		# sudoers.d did not exist yet
-		with (installation.target / 'etc/sudoers').open('a') as sudoers:
-			sudoers.write(f'@includedir {SUDOERS_DIR}\n')
-
-	# We count how many files are there already so we know which number to
-	# prefix the file with
-	num_of_rules_already = len(list(sudoers_dir.iterdir()))
-	file_num_str = f'{num_of_rules_already:02d}'  # We want 00_user1, 01_user2, etc
-
-	# sudo skips files in sudoers.d with a dot in their name (sudoers(5)), and
-	# useradd takes john.doe
-	rule_file = sudoers_dir / f'{file_num_str}_{user.username.replace(".", "_")}'
-
-	with rule_file.open('a') as sudoers:
-		sudoers.write(f'{"%" if group else ""}{user.username} ALL=(ALL) ALL\n')
-
-	# Guarantees sudoer conf file recommended perms
-	rule_file.chmod(0o440)
 
 
 # package groups (seat, docker) come from the package's sysusers config, so they
@@ -67,117 +38,161 @@ def add_to_group(installation: Installer, group: str, usernames: list[str]) -> N
 		installation.arch_chroot(['usermod', '-a', '-G', group, name])
 
 
-def _enable_doas(installation: Installer, user: User) -> None:
-	info(f'Enabling doas permissions for {user.username}')
+class UserCreator:
+	# One per create_users() call: create() drops the escalation when none of
+	# these users could use it
+	def __init__(
+		self,
+		installation: Installer,
+		users: list[User],
+		privilege_escalation: PrivilegeEscalation | None,
+	) -> None:
+		self.target = installation.target
+		self._installation = installation
+		self._users = users
+		self._escalation = privilege_escalation
 
-	doas_conf = installation.target / DOAS_CONF.relative_to_root()
-
-	with doas_conf.open('a') as doas:
-		doas.write(f'permit {user.username} as root\n')
-
-	# doas.conf must be owned by root and not writable by others
-	doas_conf.chmod(0o644)
-
-
-def create_users(
-	installation: Installer,
-	users: User | list[User],
-	privilege_escalation: PrivilegeEscalation | None = PrivilegeEscalation.Sudo,
-) -> None:
-	if not isinstance(users, list):
-		users = [users]
-
-	info(
-		f'Creating {len(users)} user account(s): '
-		f'{", ".join(u.username for u in users)}',
-		step=True,
-	)
-
-	# an elevated user without a password could not use sudo/doas: no
-	# package then, and no rules or makepkg override for it either. wheel
-	# and su remain
-	if privilege_escalation and not User.any_elevated(users):
-		if any(user.elev for user in users):
-			tool = privilege_escalation.value
-			warn(f'No elevated user has a password: {tool} is not set up')
-		privilege_escalation = None
-
-	# Install the privilege escalation package
-	if privilege_escalation is not None:
-		installation.pacman.strap(privilege_escalation.packages())
-
-	_configure_makepkg(installation, privilege_escalation)
-
-	for user in users:
-		_create_user(installation, user, privilege_escalation)
-
-
-def _configure_makepkg(
-	installation: Installer, privilege_escalation: PrivilegeEscalation | None
-) -> None:
-	# makepkg tries sudo then su by default, only doas/run0 need an override
-	if privilege_escalation is None:
-		return
-
-	auth_binary = {
-		PrivilegeEscalation.Doas: 'doas',
-		PrivilegeEscalation.Run0: 'run0',
-	}.get(privilege_escalation)
-
-	if auth_binary is None:
-		debug(
-			f'{privilege_escalation.value} uses makepkg default '
-			'PACMAN_AUTH, nothing to set'
+	def create(self) -> None:
+		info(
+			f'Creating {len(self._users)} user account(s): '
+			f'{", ".join(u.username for u in self._users)}',
+			step=True,
 		)
-		return
 
-	makepkg_conf = installation.target / 'etc/makepkg.conf'
-	if not makepkg_conf.exists():
-		warn(f'{makepkg_conf} missing, PACMAN_AUTH not set for {auth_binary}')
-		return
+		# an elevated user without a password could not use sudo/doas: no
+		# package then, and no rules or makepkg override for it either. wheel
+		# and su remain
+		if self._escalation and not User.any_elevated(self._users):
+			if any(user.elev for user in self._users):
+				tool = self._escalation.value
+				warn(
+					'No elevated user has a password: '
+					f'{tool} is not set up'
+				)
+			self._escalation = None
 
-	content = makepkg_conf.read_text()
-	content = content.replace(PACMAN_AUTH_UNSET, f'PACMAN_AUTH=({auth_binary})')
-	makepkg_conf.write_text(content)
-	debug(f'Set PACMAN_AUTH=({auth_binary}) in makepkg.conf')
+		# Install the privilege escalation package
+		if self._escalation is not None:
+			self._installation.pacman.strap(self._escalation.packages())
+
+		self._configure_makepkg()
+
+		for user in self._users:
+			self._create_user(user)
+
+	def _configure_makepkg(self) -> None:
+		# makepkg tries sudo then su by default, only doas/run0 need an override
+		if self._escalation is None:
+			return
+
+		auth_binary = {
+			PrivilegeEscalation.Doas: 'doas',
+			PrivilegeEscalation.Run0: 'run0',
+		}.get(self._escalation)
+
+		if auth_binary is None:
+			debug(
+				f'{self._escalation.value} uses makepkg default '
+				'PACMAN_AUTH, nothing to set'
+			)
+			return
+
+		makepkg_conf = self.target / 'etc/makepkg.conf'
+		if not makepkg_conf.exists():
+			warn(
+				f'{makepkg_conf} missing, PACMAN_AUTH '
+				f'not set for {auth_binary}'
+			)
+			return
+
+		content = makepkg_conf.read_text()
+		content = content.replace(
+			PACMAN_AUTH_UNSET, f'PACMAN_AUTH=({auth_binary})'
+		)
+		makepkg_conf.write_text(content)
+		debug(f'Set PACMAN_AUTH=({auth_binary}) in makepkg.conf')
+
+	def _create_user(self, user: User) -> None:
+		info(f'Creating user {user.username}')
+
+		cmd = ['useradd', '-m']
+
+		if user.elev:
+			cmd += ['-G', 'wheel']
+
+		cmd.append(user.username)
+
+		self._installation.arch_chroot(cmd)
+
+		set_user_password(self.target, user)
+
+		for group in user.groups:
+			debug(f'Adding {user.username} to group {group}')
+			self._installation.arch_chroot(
+				['gpasswd', '-a', user.username, group]
+			)
+
+		if user.elev:
+			match self._escalation:
+				case PrivilegeEscalation.Sudo:
+					self._enable_sudo(user)
+				case PrivilegeEscalation.Doas:
+					self._enable_doas(user)
+				case PrivilegeEscalation.Run0 | None:
+					# run0/su via wheel group, no extra config
+					pass
+
+		for stash_url in user.stash_urls:
+			clone_user_stash(self._installation, user.username, stash_url)
+
+	def _enable_sudo(self, user: User) -> None:
+		info(f'Enabling sudo permissions for {user.username}')
+
+		sudoers_dir = self.target / SUDOERS_DIR.relative_to_root()
+
+		# Creates directory if not exists
+		if not sudoers_dir.exists():
+			sudoers_dir.mkdir(parents=True)
+			# Guarantees sudoer confs directory recommended perms
+			sudoers_dir.chmod(0o440)
+			# Appends a reference to the sudoers file, because if we
+			# are here sudoers.d did not exist yet
+			with (self.target / 'etc/sudoers').open('a') as sudoers:
+				sudoers.write(f'@includedir {SUDOERS_DIR}\n')
+
+		# We count how many files are there already so we know which number to
+		# prefix the file with
+		num_of_rules_already = len(list(sudoers_dir.iterdir()))
+		file_num_str = (
+			f'{num_of_rules_already:02d}'  # We want 00_user1, 01_user2, etc
+		)
+
+		# sudo skips files in sudoers.d with a dot in their name (sudoers(5)),
+		# and useradd takes john.doe
+		rule_file = (
+			sudoers_dir
+			/ f'{file_num_str}_{user.username.replace(".", "_")}'
+		)
+
+		with rule_file.open('a') as sudoers:
+			sudoers.write(f'{user.username} ALL=(ALL) ALL\n')
+
+		# Guarantees sudoer conf file recommended perms
+		rule_file.chmod(0o440)
+
+	def _enable_doas(self, user: User) -> None:
+		info(f'Enabling doas permissions for {user.username}')
+
+		doas_conf = self.target / DOAS_CONF.relative_to_root()
+
+		with doas_conf.open('a') as doas:
+			doas.write(f'permit {user.username} as root\n')
+
+		# doas.conf must be owned by root and not writable by others
+		doas_conf.chmod(0o644)
 
 
-def _create_user(
-	installation: Installer,
-	user: User,
-	privilege_escalation: PrivilegeEscalation | None = PrivilegeEscalation.Sudo,
-) -> None:
-	info(f'Creating user {user.username}')
-
-	cmd = ['useradd', '-m']
-
-	if user.elev:
-		cmd += ['-G', 'wheel']
-
-	cmd.append(user.username)
-
-	installation.arch_chroot(cmd)
-
-	set_user_password(installation, user)
-
-	for group in user.groups:
-		debug(f'Adding {user.username} to group {group}')
-		installation.arch_chroot(['gpasswd', '-a', user.username, group])
-
-	if user.elev:
-		match privilege_escalation:
-			case PrivilegeEscalation.Sudo:
-				_enable_sudo(installation, user)
-			case PrivilegeEscalation.Doas:
-				_enable_doas(installation, user)
-			case PrivilegeEscalation.Run0 | None:
-				pass  # run0/su via wheel group - no extra config needed
-
-	for stash_url in user.stash_urls:
-		clone_user_stash(installation, user.username, stash_url)
-
-
-def set_user_password(installation: Installer, user: User) -> bool:
+def set_user_password(target: Path, user: User) -> bool:
 	info(f'Setting password for {user.username}')
 
 	if not user.password:
@@ -186,7 +201,7 @@ def set_user_password(installation: Installer, user: User) -> bool:
 
 	enc_password = hash_password(user.password)
 	input_data = f'{user.username}:{enc_password}'.encode()
-	cmd = [*chroot_prefix(installation.target), 'chpasswd', '--encrypted']
+	cmd = [*chroot_prefix(target), 'chpasswd', '--encrypted']
 
 	try:
 		run(cmd, input_data=input_data)
