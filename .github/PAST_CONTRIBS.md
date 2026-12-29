@@ -15,6 +15,12 @@ Different trackers, different review, different lifetimes.
 
 Issues tracker:
 
+- Wrong completions in `zsh-grml` for `archiso`
+
+Reported [here](https://github.com/grml/grml-etc-core/pull/272)
+
+Fixed within hours [here](https://github.com/grml/grml-etc-core/commit/8f69a76968ae5a1212ce197f8b41fc7ad86fe5ef)
+
 - Missing ret code in `btrfs-progs`
 
 Reported [here](https://github.com/kdave/btrfs-progs/issues/1186)
