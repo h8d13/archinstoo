@@ -17,7 +17,7 @@ from archinstoo.default_profiles.desktops.noctalia import NoctaliaProfile
 from archinstoo.default_profiles.desktops.river import RiverProfile
 from archinstoo.default_profiles.desktops.sway import SwayProfile
 from archinstoo.default_profiles.wayland import WaylandProfile
-from archinstoo.lib.models.profile import SeatAccess, seat_services
+from archinstoo.lib.models.profile import SeatAccess
 from archinstoo.lib.profile.profiles_handler import ProfileHandler
 from archinstoo.lib.tui.result import Result, ResultType
 
@@ -61,55 +61,55 @@ def fake_menu(monkeypatch: pytest.MonkeyPatch) -> type[FakeMenu]:
 
 
 @pytest.mark.parametrize('profile_cls', SEAT_PROFILES)
-@pytest.mark.parametrize('seat', list(SeatAccess))
-def test_chosen_seat_package_is_installed(
-	profile_cls: type[WaylandProfile], seat: SeatAccess
+@pytest.mark.parametrize('seat', [*SeatAccess, None])
+def test_only_the_chosen_seat_package_is_installed(
+	profile_cls: type[WaylandProfile], seat: SeatAccess | None
 ) -> None:
 	# enabling seatd.service without the seatd package exits 1 and aborts the
 	# install; the logind path needs the polkit package for the same reason
 	profile = profile_cls()
-	profile.custom_settings['seat_access'] = seat.value
+	if seat:
+		profile.custom_settings['seat_access'] = seat.value
 
-	assert seat.value in profile.packages
-
-
-@pytest.mark.parametrize('profile_cls', SEAT_PROFILES)
-def test_no_seat_package_when_unset(profile_cls: type[WaylandProfile]) -> None:
-	packages = profile_cls().packages
-
-	assert not any(s.value in packages for s in SeatAccess)
+	placed = [s for s in SeatAccess if s.value in profile.packages]
+	assert placed == ([seat] if seat else [])
 
 
-def test_only_seatd_ships_a_unit() -> None:
-	# polkit.service has no [Install] and is D-Bus activated, enable is a no-op
-	assert seat_services(SeatAccess.seatd.value) == ['seatd']
-	assert seat_services(SeatAccess.logind.value) == []
-	assert seat_services(None) == []
-
-
-@pytest.mark.parametrize('seat', list(SeatAccess))
+@pytest.mark.parametrize(
+	('saved', 'seat', 'label'),
+	[
+		# the saved-config and nvchecker token stays the package name
+		('polkit', SeatAccess.logind, 'systemd-logind'),
+		('seatd', SeatAccess.seatd, 'seatd'),
+	],
+)
 def test_saved_choice_preselects_and_saves_plain_string(
-	seat: SeatAccess, fake_menu: type[FakeMenu]
+	saved: str, seat: SeatAccess, label: str, fake_menu: type[FakeMenu]
 ) -> None:
 	# custom_settings stores the plain string, the menu items carry the member
-	picked = select_seat_access('Sway', seat.value)
+	picked = select_seat_access('Sway', saved)
 
 	[group] = fake_menu.groups
 	assert group.default_item is not None
 	assert group.default_item.value is seat
+	assert group.default_item.text == label
 	# a StrEnum member would serialize fine but compare as a different type
 	assert type(picked) is str
-	assert picked == seat.value
+	assert picked == saved
 
 
-def test_labels_name_the_mechanism() -> None:
-	assert SeatAccess.logind.label == 'systemd-logind'
-	assert SeatAccess.seatd.label == 'seatd'
-	# the saved-config and nvchecker token stays the package name
-	assert SeatAccess('polkit') is SeatAccess.logind
-
-
-def test_seatd_unit_only_where_the_profile_places_the_package() -> None:
+@pytest.mark.parametrize(
+	('seat', 'units'),
+	[
+		('seatd', ['seatd']),
+		# polkit.service has no [Install], it is D-Bus activated
+		('polkit', []),
+		(None, []),
+	],
+)
+def test_seat_unit_only_where_the_profile_places_the_package(
+	seat: str | None, units: list[str]
+) -> None:
 	# a config can hand any Wayland profile the key. Gnome and Plasma place no
 	# seat package: enabling a unit nothing strapped aborts the install
 	wayland = [
@@ -119,7 +119,7 @@ def test_seatd_unit_only_where_the_profile_places_the_package() -> None:
 	assert {'gnome', 'kde-plasma'} <= {p.name for p in wayland} - asking
 
 	for profile in wayland:
-		profile.custom_settings['seat_access'] = SeatAccess.seatd.value
+		profile.custom_settings['seat_access'] = seat
 		assert set(profile.services) <= set(profile.packages), profile.name
 		if profile.name in asking:
-			assert profile.services == ['seatd']
+			assert profile.services == units, profile.name
