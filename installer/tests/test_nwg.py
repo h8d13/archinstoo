@@ -1,11 +1,14 @@
 # nwg-shell: the package is a metapackage, the per-user installer lays the
 # configs down; nwg-hello is its greetd greeter, hosted by sway.
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 
 from archinstoo.default_profiles.desktops.nwg import NwgShellProfile
+from archinstoo.lib.args import ArchConfig
 from archinstoo.lib.installer import Installer
+from archinstoo.lib.models.localization import LocaleConfiguration
 from archinstoo.lib.models.profile import GreeterType
 from archinstoo.lib.models.users import User
 from archinstoo.lib.profile import profiles_handler
@@ -33,7 +36,11 @@ def _provision(
 		calls.append((cmd, run_as))
 
 	monkeypatch.setattr(session, 'arch_chroot', chroot, raising=False)
-	session.xkb_layout = xkb_layout
+	locale_config = LocaleConfiguration(
+		'be-latin1', 'en_US.UTF-8', 'UTF-8', xkb_layout=xkb_layout
+	)
+	handler = SimpleNamespace(config=ArchConfig(locale_config=locale_config))
+	monkeypatch.setattr(session, '_handler', handler, raising=False)
 
 	users = [User('ada', None, False), User('bob', None, False)]
 	NwgShellProfile().provision(session, users)
