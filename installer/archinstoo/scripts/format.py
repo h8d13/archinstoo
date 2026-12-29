@@ -58,7 +58,7 @@ def perform_installation(
 	) as installation:
 		# format mode stops at a mounted layout: there is no base step to miss,
 		# so claim it rather than let the exit summary report it as skipped
-		installation.set_helper_flag('base', True)
+		installation.base_done = True
 
 		info('Mounting the formatted layout...')
 		installation.mount_ordered_layout()

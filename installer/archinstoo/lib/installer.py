@@ -66,11 +66,9 @@ class Installer:
 
 		self.target: Path = target
 
-		# steps report_outcome names as missed on a clean exit. bootloader is
-		# not here: a flow may legitimately have none
-		self._helper_flags: dict[str, bool] = {
-			'base': False,
-		}
+		# flows without a base step claim it, else the exit summary reports it
+		# missing
+		self.base_done = False
 		self._artifacts_synced = False
 
 		self.initramfs = Initramfs()
@@ -91,10 +89,6 @@ class Installer:
 		if self._device_handler is None:
 			self._device_handler = DeviceHandler()
 		return self._device_handler
-
-	def set_helper_flag(self, key: str, value: bool) -> None:
-		# flows that never run a step claim it so the exit summary stays true
-		self._helper_flags[key] = value
 
 	def sync_artifacts(self) -> None:
 		# guided calls it before reboot/poweroff kill us ahead of __exit__
@@ -119,9 +113,7 @@ class Installer:
 				info('Syncing the system...')
 				os.sync()
 				self.sync_artifacts()
-				checkpoints.report_outcome(
-					self.target, self._helper_flags
-				)
+				checkpoints.report_outcome(self.target, self.base_done)
 		finally:
 			try:
 				self._teardown_target()
@@ -265,7 +257,7 @@ class Installer:
 		if mkinitcpio and not self.mkinitcpio(['-P']):
 			error('Error generating initramfs (continuing anyway)')
 
-		self._helper_flags['base'] = True
+		self.base_done = True
 
 	def setup_btrfs_snapshot(self, bootloader: Bootloader | None = None) -> None:
 		# no-op unless the layout has a snapshot tool picked

@@ -47,17 +47,11 @@ def clean_cache(root: Path) -> None:
 		info('Nothing to do.')
 
 
-def report_outcome(target: Path, steps: dict[str, bool]) -> None:
-	# the steps a script left unreached. A crash never gets here: the top
-	# level prints the traceback, bug report url and log path for those
-	missing = [step for step, done in steps.items() if not done]
-	if missing:
-		warn(
-			'Some required steps were not reached before leaving '
-			'the installer:'
-		)
-		for step in missing:
-			warn(f' - {step}')
+def report_outcome(target: Path, base_done: bool) -> None:
+	# a crash never gets here: the top level prints the traceback, bug report
+	# url and log path for those
+	if not base_done:
+		warn('The base system was not installed before leaving the installer')
 		warn(f'Detailed error logs can be found at: {logger.host_directory}')
 		return
 
