@@ -119,8 +119,8 @@ def _status(
 
 
 def _filesystem_packages(disk: _DiskLayoutConfigurationSerialization) -> set[str]:
-	# minimal_installation() prepares LVM volumes or partitions, never both, and
-	# lvm_config sits next to device_modifications rather than inside them
+	# mirrors DiskLayoutConfiguration.filesystems(): LVM volumes or partitions,
+	# never both. lvm_config sits next to device_modifications, not inside them
 	fs_tools = SCHEMA['filesystem_tools']
 	fs_types: set[str] = set()
 

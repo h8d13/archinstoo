@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.exceptions import SysCallError
 from archinstoo.lib.hardware import SysInfo
-from archinstoo.lib.models.device import EncryptionType
+from archinstoo.lib.models.device import DiskLayoutConfiguration, EncryptionType
 from archinstoo.lib.models.packages import LVM
 from archinstoo.lib.output import debug, info, log, warn
 
@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 	from pathlib import Path
 
 	from archinstoo.lib.installer import Installer
-	from archinstoo.lib.models.device import DiskLayoutConfiguration
 
 RAID_HOOK = 'mdadm_udev'  # the package is mdadm
 
