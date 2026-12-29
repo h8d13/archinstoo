@@ -32,6 +32,7 @@ from archinstoo.lib.utils.paths import LPath
 
 if TYPE_CHECKING:
 	from archinstoo.lib.installer import Installer
+	from archinstoo.lib.models.bootloader import BootloaderConfiguration
 	from archinstoo.lib.models.device import DiskLayoutConfiguration
 
 
@@ -129,14 +130,13 @@ class BootloaderInstaller:
 
 	def install(
 		self,
-		bootloader: Bootloader,
-		*,
-		uki_enabled: bool = False,
-		removable: bool = False,
-		quiet: bool = False,
-		splash: bool = False,
-		serial_console: str | None = None,
+		config: BootloaderConfiguration,
 	) -> None:
+		if (bootloader := config.bootloader) is None:
+			return
+
+		uki_enabled = config.uki
+		removable = config.removable
 		boot_partition, efi_partition, root = self._partitions()
 		self._pin_root_subvol = not self._disk_config.snapper_rollback(
 			bootloader
@@ -164,10 +164,10 @@ class BootloaderInstaller:
 			)
 			removable = False
 
-		if quiet:
+		if config.quiet:
 			self._add_param('quiet')
-		if serial_console:
-			self._add_param(f'console={serial_console}')
+		if config.serial_console:
+			self._add_param(f'console={config.serial_console}')
 
 		if uki_enabled:
 			# grub-btrfs cannot consume a UKI for snapshot entries; keep
@@ -180,7 +180,7 @@ class BootloaderInstaller:
 				root,
 				efi_partition,
 				keep_standalone_initramfs=keep_standalone,
-				splash=splash,
+				splash=config.splash,
 			)
 
 		match bootloader:

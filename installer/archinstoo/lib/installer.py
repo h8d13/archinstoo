@@ -22,7 +22,6 @@ from archinstoo.lib.models.authentication import PrivilegeEscalation
 from archinstoo.lib.models.device import (
 	DiskLayoutConfiguration,
 	FilesystemType,
-	SnapshotType,
 )
 from archinstoo.lib.models.kernel import DEFAULT_KERNEL
 from archinstoo.lib.output import copy_artifacts, debug, error, info, warn
@@ -36,7 +35,7 @@ if TYPE_CHECKING:
 
 	from archinstoo.lib.args import ArchConfigHandler
 	from archinstoo.lib.command import SysCommand
-	from archinstoo.lib.models.bootloader import Bootloader
+	from archinstoo.lib.models.bootloader import Bootloader, BootloaderConfiguration
 	from archinstoo.lib.models.localization import LocaleConfiguration
 	from archinstoo.lib.models.mirrors import PacmanConfiguration
 	from archinstoo.lib.models.service import UserService
@@ -50,7 +49,6 @@ class Installer:
 		self,
 		target: Path,
 		disk_config: DiskLayoutConfiguration,
-		kernels: list[str] | None = None,
 		*,
 		handler: ArchConfigHandler,
 		device_handler: DeviceHandler | None = None,
@@ -62,7 +60,7 @@ class Installer:
 		# neither wanted for no-disk-ops runs
 		self._device_handler = device_handler
 
-		self.kernels = kernels or [DEFAULT_KERNEL.value]
+		self.kernels = handler.config.kernels or [DEFAULT_KERNEL.value]
 		self._disk_config = disk_config
 
 		self.target: Path = target
@@ -276,15 +274,15 @@ class Installer:
 
 		self._helper_flags['base'] = True
 
-	def setup_btrfs_snapshot(
-		self, snapshot_type: SnapshotType, bootloader: Bootloader | None = None
-	) -> None:
-		snapshots.setup_btrfs_snapshot(
-			self,
-			snapshot_type,
-			bootloader,
-			rollback=self._disk_config.snapper_rollback(bootloader),
-		)
+	def setup_btrfs_snapshot(self, bootloader: Bootloader | None = None) -> None:
+		# no-op unless the layout has a snapshot tool picked
+		if snapshot_type := self._disk_config.btrfs_snapshot_type():
+			snapshots.setup_btrfs_snapshot(
+				self,
+				snapshot_type,
+				bootloader,
+				rollback=self._disk_config.snapper_rollback(bootloader),
+			)
 
 	def setup_swap(self, config: SwapConfiguration) -> None:
 		if config.zram:
@@ -304,28 +302,10 @@ class Installer:
 	def setup_sysctl(self, config: SysctlConfiguration) -> None:
 		setup_sysctl(self.target, config)
 
-	def add_bootloader(
-		self,
-		bootloader: Bootloader,
-		uki_enabled: bool = False,
-		removable: bool = False,
-		quiet: bool = False,
-		splash: bool = False,
-		serial_console: str | None = None,
-	) -> None:
+	def add_bootloader(self, config: BootloaderConfiguration) -> None:
 		BootloaderInstaller(
-			self,
-			self._disk_config,
-			self._kernel_params,
-			self._zram_enabled,
-		).install(
-			bootloader,
-			uki_enabled=uki_enabled,
-			removable=removable,
-			quiet=quiet,
-			splash=splash,
-			serial_console=serial_console,
-		)
+			self, self._disk_config, self._kernel_params, self._zram_enabled
+		).install(config)
 
 	def add_additional_packages(self, packages: str | list[str]) -> None:
 		self.pacman.strap(packages)

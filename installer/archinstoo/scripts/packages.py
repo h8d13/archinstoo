@@ -55,7 +55,6 @@ def perform_installation(
 	with Installer(
 		Path('/'),
 		DiskLayoutConfiguration.running_system(),
-		kernels=[],
 		handler=handler,
 	) as installation:
 		# base is already there, we're on a running system

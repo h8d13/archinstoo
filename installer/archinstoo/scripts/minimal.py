@@ -14,7 +14,7 @@ from archinstoo.lib.disk.filesystem import FilesystemHandler
 from archinstoo.lib.disk.lsblk import disk_layouts
 from archinstoo.lib.installer import Installer
 from archinstoo.lib.localization.catalog import get_kb_layout
-from archinstoo.lib.models import Bootloader
+from archinstoo.lib.models.bootloader import Bootloader, BootloaderConfiguration
 from archinstoo.lib.models.localization import LocaleConfiguration
 from archinstoo.lib.models.users import Password, User
 from archinstoo.lib.network.network_handler import install_network_config
@@ -59,7 +59,6 @@ def perform_installation(
 	with Installer(
 		mountpoint,
 		disk_config,
-		kernels=config.kernels,
 		handler=handler,
 		device_handler=device_handler,
 	) as installation:
@@ -71,7 +70,9 @@ def perform_installation(
 		)
 		installation.set_hostname('minimal-arch')
 		installation.enroll_fido2()
-		installation.add_bootloader(Bootloader.Systemd)
+		installation.add_bootloader(
+			BootloaderConfiguration(Bootloader.Systemd, removable=False)
+		)
 
 		if network_config := config.network_config:
 			install_network_config(

@@ -73,7 +73,6 @@ def perform_installation(
 	with Installer(
 		mountpoint,
 		disk_config,
-		kernels=config.kernels,
 		handler=handler,
 		device_handler=device_handler,
 	) as installation:
@@ -138,26 +137,13 @@ def perform_installation(
 		# /etc/grub.d/41_snapshots-btrfs, and grub-mkconfig only runs once, so
 		# the snapshots submenu is in grub.cfg from the first boot (and in every
 		# rolled-back grub.cfg)
-		if snapshot_type := disk_config.btrfs_snapshot_type():
-			installation.setup_btrfs_snapshot(
-				snapshot_type,
-				config.bootloader_config.bootloader
-				if config.bootloader_config
-				else None,
-			)
+		boot_config = config.bootloader_config
+		installation.setup_btrfs_snapshot(
+			boot_config.bootloader if boot_config else None
+		)
 
-		if (
-			config.bootloader_config
-			and config.bootloader_config.bootloader is not None
-		):
-			installation.add_bootloader(
-				config.bootloader_config.bootloader,
-				config.bootloader_config.uki,
-				config.bootloader_config.removable,
-				config.bootloader_config.quiet,
-				config.bootloader_config.splash,
-				config.bootloader_config.serial_console,
-			)
+		if boot_config:
+			installation.add_bootloader(boot_config)
 
 		# If user selected to copy the current ISO network configuration
 		# Perform a copy of the config
