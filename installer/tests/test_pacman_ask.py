@@ -138,10 +138,19 @@ def test_same_fix_runs_once(monkeypatch: pytest.MonkeyPatch, line: str) -> None:
 	assert resets == [1]
 
 
-def test_package_name_in_argv_is_not_sniffed() -> None:
-	err = SysCallError(
-		"['pacstrap', 'signstar-request-signature'] exited: target not found",
-		1,
-		worker_log=b'error: target not found: signstar-request-sig',
+def test_package_name_in_argv_is_not_sniffed(monkeypatch: pytest.MonkeyPatch) -> None:
+	resets: list[int] = []
+	monkeypatch.setattr(Pacman, 'reset_keyring', _counting_reset(resets))
+	monkeypatch.setattr(pacman, '_SILENT', True)
+	_, func = _failing(
+		SysCallError(
+			"['pacstrap', 'signstar-request-signature'] exited: "
+			'target not found',
+			1,
+			worker_log=b'error: target not found: signstar-request-sig',
+		)
 	)
-	assert pacman._auto_recovery(err) is None
+
+	with pytest.raises(RequirementError):
+		Pacman(Path('/mnt')).ask('err', 'bail', func)
+	assert resets == []

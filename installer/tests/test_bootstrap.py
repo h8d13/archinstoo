@@ -1,6 +1,7 @@
 # --script bootstrap: the host side before archinstoo runs inside the root.
 # Each case is one that broke or would break silently in a VM run.
 
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -122,7 +123,8 @@ def test_checksum(tmp_path: Path) -> None:
 	tarball.write_bytes(b'tarball')
 	sums = tmp_path / 'sha256sums.txt'
 
-	sums.write_text(f'{bootstrap.sha256(tarball)}  {tarball.name}\n')
+	digest = hashlib.sha256(b'tarball').hexdigest()
+	sums.write_text(f'{digest}  {tarball.name}\n')
 	bootstrap.verify_sum(tarball, sums)
 
 	sums.write_text(f'{"0" * 64}  {tarball.name}\n')

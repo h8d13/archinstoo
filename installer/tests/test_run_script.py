@@ -2,11 +2,16 @@
 # script is a usage error (exit 1 with a hint). A missing import *inside* a
 # script used to be swallowed by the same handler: exit 0, nothing run.
 
+from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
 
+from archinstoo import scripts
 from archinstoo.lib import script_runner
+
+if TYPE_CHECKING:
+	from pathlib import Path
 
 
 def _missing(name: str) -> ModuleNotFoundError:
@@ -25,10 +30,16 @@ def test_missing_import_inside_script_propagates(script: str, missing: str) -> N
 		script_runner._run_script(script)
 
 
-def test_nested_script_resolves_to_subpackage() -> None:
-	with mock.patch('importlib.import_module') as import_module:
-		script_runner._run_script('dev.vm')
-	import_module.assert_called_once_with('archinstoo.scripts.dev.vm')
+def test_nested_script_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	(tmp_path / 'nested').mkdir()
+	(tmp_path / 'nested/hello.py').write_text(
+		'from pathlib import Path\nPath(__file__).with_name("ran").touch()\n'
+	)
+	monkeypatch.setattr(scripts, '__path__', [*scripts.__path__, str(tmp_path)])
+
+	script_runner._run_script('nested.hello')
+
+	assert (tmp_path / 'nested/ran').exists()
 
 
 @pytest.mark.parametrize(
