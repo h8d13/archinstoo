@@ -54,36 +54,24 @@ def _stub(
 	return calls
 
 
-def test_conf_carries_only_the_asked_repos() -> None:
-	assert tmpdb.render_conf(
-		['DatabaseOptional'], {'core': MIRRORS}
-	) == textwrap.dedent("""\
+@pytest.mark.parametrize(
+	('siglevel', 'written'),
+	[
+		(['DatabaseOptional'], 'DatabaseOptional'),
+		# none in the host's conf: Arch's own
+		([], 'Required DatabaseOptional'),
+	],
+)
+def test_conf_carries_only_the_asked_repos(siglevel: list[str], written: str) -> None:
+	assert tmpdb.render_conf(siglevel, {'core': MIRRORS}) == textwrap.dedent(f"""\
 		[options]
 		Architecture = auto
-		SigLevel = DatabaseOptional
+		SigLevel = {written}
 
 		[core]
 		Server = https://a.example/core/os/x86_64
 		Server = https://b.example/core/os/x86_64
 	""")
-
-
-def test_conf_falls_back_to_arch_siglevel() -> None:
-	assert 'SigLevel = Required DatabaseOptional\n' in tmpdb.render_conf(
-		[], {'core': MIRRORS}
-	)
-
-
-def test_listing_skips_directories() -> None:
-	text = textwrap.dedent("""\
-		amd-ucode usr/lib/firmware/
-		amd-ucode usr/lib/firmware/amd-ucode/README.zst
-		linux-firmware-ti usr/lib/firmware/ti_3410.fw.zst
-	""")
-	assert tmpdb.parse_files(text) == [
-		('amd-ucode', 'usr/lib/firmware/amd-ucode/README.zst'),
-		('linux-firmware-ti', 'usr/lib/firmware/ti_3410.fw.zst'),
-	]
 
 
 @pytest.mark.parametrize(('root', 'prefix'), [(True, []), (False, ['fakeroot', '--'])])
@@ -138,11 +126,17 @@ def test_files_reads_the_private_dbpath(
 		monkeypatch,
 		True,
 		{'core': MIRRORS},
-		listing='linux-firmware-marvell usr/lib/firmware/mrvl/x.bin.zst\n',
+		listing=textwrap.dedent("""\
+			amd-ucode usr/lib/firmware/
+			amd-ucode usr/lib/firmware/amd-ucode/README.zst
+			linux-firmware-ti usr/lib/firmware/ti_3410.fw.zst
+		"""),
 	)
 	db = tmpdb.TmpDB(('core',), root=tmp_path / 'db')
 
+	# directories are left out
 	assert db.files() == [
-		('linux-firmware-marvell', 'usr/lib/firmware/mrvl/x.bin.zst')
+		('amd-ucode', 'usr/lib/firmware/amd-ucode/README.zst'),
+		('linux-firmware-ti', 'usr/lib/firmware/ti_3410.fw.zst'),
 	]
 	assert calls[-1][calls[-1].index('--dbpath') + 1] == str(tmp_path / 'db')

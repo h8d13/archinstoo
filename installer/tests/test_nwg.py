@@ -40,16 +40,6 @@ def _provision(
 	return calls
 
 
-def test_installer_runs_per_user_without_reboot(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# -w alone ends on `sudo systemctl reboot -f`; -s is what stops it
-	calls = _provision(tmp_path, monkeypatch, 'us')
-
-	assert [run_as for _, run_as in calls] == ['ada', 'bob']
-	assert all(cmd[:3] == ['nwg-shell-installer', '-w', '-s'] for cmd, _ in calls)
-
-
 @pytest.mark.parametrize(
 	('picked', 'layout'),
 	[
@@ -59,17 +49,21 @@ def test_installer_runs_per_user_without_reboot(
 		('', 'us'),
 	],
 )
-def test_installer_gets_the_xkb_layout(
+def test_installer_runs_per_user_with_the_xkb_layout(
 	picked: str,
 	layout: str,
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+	# -w alone ends on `sudo systemctl reboot -f`; -s is what stops it.
 	# left to itself the installer reads localectl's "VC Keymap" (console,
 	# e.g. be-latin1) into sway's xkb_layout, which xkbcommon rejects
-	calls = _provision(tmp_path, monkeypatch, picked)
+	argv = ['nwg-shell-installer', '-w', '-s', '-k', layout]
 
-	assert all(cmd[3:] == ['-k', layout] for cmd, _ in calls)
+	assert _provision(tmp_path, monkeypatch, picked) == [
+		(argv, 'ada'),
+		(argv, 'bob'),
+	]
 
 
 def test_greeter_follows_seat_access() -> None:

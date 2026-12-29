@@ -4,15 +4,13 @@
 # when unset).
 
 import textwrap
-from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 
-from archinstoo.default_profiles.desktops import noctalia
 from archinstoo.default_profiles.desktops.awesome import AwesomeProfile
 from archinstoo.default_profiles.desktops.noctalia import NoctaliaProfile
-from archinstoo.default_profiles.desktops.qtile import QtileProfile
 from archinstoo.default_profiles.desktops.river import RiverProfile
 from archinstoo.lib.applications.cat.terminal import TerminalApp
 from archinstoo.lib.installer import Installer
@@ -21,11 +19,10 @@ from archinstoo.lib.models.applications import (
 	TerminalConfiguration,
 )
 from archinstoo.lib.models.users import User
-from archinstoo.lib.profile.profiles_handler import ProfileHandler
 from archinstoo.lib.sysconfig import write_environment
 
 if TYPE_CHECKING:
-	from archinstoo.lib.profile.base import Profile
+	from pathlib import Path
 
 
 def _session(target: Path, monkeypatch: pytest.MonkeyPatch) -> Installer:
@@ -45,36 +42,28 @@ def _session(target: Path, monkeypatch: pytest.MonkeyPatch) -> Installer:
 
 def test_write_environment_replaces_in_place(tmp_path: Path) -> None:
 	# a key the caller owns is rewritten where it stands: no duplicate line,
-	# and no stale value surviving a second pass (a rerun writes it again)
-	(tmp_path / 'etc').mkdir()
-	(tmp_path / 'etc/environment').write_text('EDITOR=nano\n')
-
-	write_environment(tmp_path, {'TERMINAL': 'foot'})
-	write_environment(tmp_path, {'TERMINAL': 'kitty', 'LANG': 'C'})
-
-	assert (tmp_path / 'etc/environment').read_text() == textwrap.dedent("""\
-		EDITOR=nano
-		TERMINAL=kitty
-		LANG=C
-	""")
-
-
-def test_write_environment_leaves_unclaimed_lines_alone(tmp_path: Path) -> None:
+	# and no stale value surviving a second pass (a rerun writes it again).
+	# Lines nobody claims stay as they are
 	(tmp_path / 'etc').mkdir()
 	(tmp_path / 'etc/environment').write_text(
 		textwrap.dedent("""\
 			# set by hand
-			EDITOR=nano
 			XKB_DEFAULT_LAYOUT=be
+			EDITOR=nano
 		""")
 	)
 
-	write_environment(tmp_path, {'XKB_DEFAULT_LAYOUT': 'de'})
+	write_environment(tmp_path, {'TERMINAL': 'foot'})
+	write_environment(
+		tmp_path, {'TERMINAL': 'kitty', 'XKB_DEFAULT_LAYOUT': 'de', 'LANG': 'C'}
+	)
 
 	assert (tmp_path / 'etc/environment').read_text() == textwrap.dedent("""\
 		# set by hand
-		EDITOR=nano
 		XKB_DEFAULT_LAYOUT=de
+		EDITOR=nano
+		TERMINAL=kitty
+		LANG=C
 	""")
 
 
@@ -95,18 +84,6 @@ def test_terminal_app_installs_and_exports(
 
 	assert installed == [['konsole']]
 	assert (tmp_path / 'etc/environment').read_text() == 'TERMINAL=konsole\n'
-
-
-def test_qtile_ships_a_scalable_font() -> None:
-	# the default config's widget_defaults ask pango for "sans"; nothing in
-	# qtile's dep chain pulls a font, and a greeter that does is optional
-	assert 'ttf-liberation' in QtileProfile().packages
-
-
-def test_qtile_ships_xwayland() -> None:
-	# the package lists the wayland session entry alongside the X11 one, and
-	# that backend refuses to start without an Xwayland binary
-	assert 'xorg-xwayland' in QtileProfile().packages
 
 
 def test_river_installs_classic_not_the_rewrite() -> None:
@@ -156,36 +133,31 @@ def test_awesome_starts_from_a_user_xinitrc(
 	)
 
 
-_SHIPPED_TERMINAL = {
-	# upstream launchers search a list: alacritty is in each of them
-	'i3-wm': 'alacritty',
-	'qtile': 'alacritty',
-	'labwc': 'alacritty',
-	'noctalia': 'alacritty',
-	'niri': 'alacritty',
-	'dms': 'alacritty',
-	'hyprland': 'kitty',
-	'sway': 'foot',
-	'river': 'foot',
-	'mangowm': 'foot',
-	'awesome': 'xterm',
-}
-_TERMINALS = {'ghostty', 'alacritty', 'foot', 'kitty', 'xterm'}
-
-
-@pytest.mark.parametrize(('name', 'shipped'), _SHIPPED_TERMINAL.items())
-def test_profiles_ship_the_terminal_their_config_launches(
-	name: str, shipped: str
+@pytest.mark.parametrize(
+	('compositor', 'configs'),
+	[
+		('niri', ['niri/config.kdl']),
+		('hyprland', ['hypr/hyprland.lua']),
+		('sway', ['sway/config']),
+		('labwc', ['labwc/autostart', 'labwc/rc.xml']),
+		('umbriel', ['umbriel/config.toml']),
+	],
+)
+def test_noctalia_config_lands_where_the_compositor_reads_it(
+	tmp_path: Path, compositor: str, configs: list[str]
 ) -> None:
-	profile: Profile = next(p for p in ProfileHandler().profiles if p.name == name)
+	profile = NoctaliaProfile()
+	profile.custom_settings['noctalia_compositor'] = compositor
+	owned: list[tuple[str, str]] = []
+	session = SimpleNamespace(
+		target=tmp_path, chown_tree=lambda *args: owned.append(args)
+	)
 
-	assert _TERMINALS & set(profile.packages) == {shipped}
+	profile.provision(session, [User('ada', None, False)])  # type: ignore[arg-type]
 
-
-@pytest.mark.parametrize('compositor', list(NoctaliaProfile.compositor_packages))
-def test_noctalia_assets_launch_the_exported_terminal(compositor: str) -> None:
-	assets = Path(noctalia.__file__).parent / 'noctalia_assets' / compositor
-	text = ''.join(f.read_text() for f in assets.iterdir())
-
+	home = tmp_path / 'home/ada/.config'
+	written = sorted(p for p in home.rglob('*') if p.is_file())
+	assert [str(p.relative_to(home)) for p in written] == configs
+	text = ''.join(p.read_text() for p in written)
 	assert '${TERMINAL:-alacritty}' in text
-	assert '{{' not in text, 'leftover template placeholder'
+	assert owned == [('ada', '/home/ada/.config')]

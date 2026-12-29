@@ -57,20 +57,15 @@ def test_serial_mismatch_refuses() -> None:
 		)
 
 
-def test_serial_match_loads() -> None:
-	cfg = DiskLayoutConfiguration.parse_arg(
-		_config('DISK-AAA'),  # type: ignore[arg-type]
-		_Handler('DISK-AAA'),  # type: ignore[arg-type]
-	)
-	assert cfg is not None
-	assert cfg.device_modifications[0].device.device_info.path == Path('/dev/vda')
-
-
-@pytest.mark.parametrize(('saved', 'live'), [(None, 'DISK-AAA'), (None, None)])
-def test_missing_serial_skips_check(saved: str | None, live: str | None) -> None:
+@pytest.mark.parametrize(
+	('saved', 'live'),
+	[('DISK-AAA', 'DISK-AAA'), (None, 'DISK-AAA'), (None, None)],
+)
+def test_matching_or_unsaved_serial_loads(saved: str | None, live: str | None) -> None:
 	cfg = DiskLayoutConfiguration.parse_arg(_config(saved), _Handler(live))  # type: ignore[arg-type]
 	assert cfg is not None
-	assert len(cfg.device_modifications) == 1
+	(mod,) = cfg.device_modifications
+	assert mod.device.device_info.path == Path('/dev/vda')
 
 
 def test_saved_serial_but_unknown_disk_refuses() -> None:

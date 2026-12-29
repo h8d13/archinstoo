@@ -1,6 +1,7 @@
 # --script bootstrap: the host side before archinstoo runs inside the root.
 # Each case is one that broke or would break silently in a VM run.
 
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -28,11 +29,13 @@ def test_deps_only_synced_when_missing(
 	# the root is reused across runs: a rerun with every dep in must not sync.
 	# Only what -T reports goes to -Syu, the tarball's own warn 'up to date'
 	calls = tmp_path / 'pacman.args'
+	asked = tmp_path / 'deptest.args'
 	missing = 'python\ngit' if synced else ''
 	_fake_bin(
 		tmp_path,
 		'pacman',
-		f'case "$*" in *-T*) printf "{missing}"; exit {deptest_exit};; esac\n'
+		f'case "$*" in *-T*) echo "$@" > {asked}; printf "{missing}"; '
+		f'exit {deptest_exit};; esac\n'
 		f'echo "$@" > {calls}',
 	)
 
@@ -42,6 +45,10 @@ def test_deps_only_synced_when_missing(
 		check=True,
 	)
 
+	# the tarball ships no python-pyparted or disk tools, the ISO's split
+	# (base only) does not apply in the root. python comes first
+	_, names = asked.read_text().split('-T python ')
+	assert set(deps.BASE) | set(deps.DISK) <= set(names.split())
 	assert calls.exists() is synced
 	if synced:
 		assert calls.read_text().split() == [
@@ -50,13 +57,6 @@ def test_deps_only_synced_when_missing(
 			'python',
 			'git',
 		]
-
-
-def test_python_and_both_dep_sets_inside() -> None:
-	# the tarball ships no python-pyparted or disk tools, the ISO's split
-	# (base only) does not apply in the root
-	assert bootstrap.DEPENDS[0] == 'python'
-	assert set(deps.BASE) | set(deps.DISK) <= set(bootstrap.DEPENDS)
 
 
 @pytest.mark.parametrize(
@@ -99,12 +99,19 @@ def test_args_after_dashdash(
 	assert bootstrap_argv(argv) == (inner, extra)
 
 
-def test_misplaced_args_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+	('args', 'inside'),
+	[(['--silent'], False), ([], True)],
+	ids=['misplaced args', 'nested'],
+)
+def test_bootstrap_refused(
+	monkeypatch: pytest.MonkeyPatch, args: list[str], inside: bool
+) -> None:
 	ran: list[str] = []
+	monkeypatch.setattr('sys.argv', ['archinstoo', '--script', 'bootstrap', *args])
 	monkeypatch.setattr(
-		'sys.argv', ['archinstoo', '--script', 'bootstrap', '--silent']
+		Host, 'running_from_bootstrap', staticmethod(lambda: inside)
 	)
-	monkeypatch.setattr(Host, 'running_from_bootstrap', staticmethod(lambda: False))
 	monkeypatch.setattr(archinstoo, '_run_script', ran.append)
 
 	assert archinstoo._run_bootstrap() == 1
@@ -116,7 +123,8 @@ def test_checksum(tmp_path: Path) -> None:
 	tarball.write_bytes(b'tarball')
 	sums = tmp_path / 'sha256sums.txt'
 
-	sums.write_text(f'{bootstrap.sha256(tarball)}  {tarball.name}\n')
+	digest = hashlib.sha256(b'tarball').hexdigest()
+	sums.write_text(f'{digest}  {tarball.name}\n')
 	bootstrap.verify_sum(tarball, sums)
 
 	sums.write_text(f'{"0" * 64}  {tarball.name}\n')
@@ -154,16 +162,6 @@ def test_root_self_bind_private_first(
 	assert (
 		('--rbind', '--make-rslave', '/mnt', f'{root}/mnt') in mounts
 	) is host_mnt_mounted
-
-
-def test_not_nested(monkeypatch: pytest.MonkeyPatch) -> None:
-	ran: list[str] = []
-	monkeypatch.setattr('sys.argv', ['archinstoo', '--script', 'bootstrap'])
-	monkeypatch.setattr(Host, 'running_from_bootstrap', staticmethod(lambda: True))
-	monkeypatch.setattr(archinstoo, '_run_script', ran.append)
-
-	assert archinstoo._run_bootstrap() == 1
-	assert ran == []
 
 
 @pytest.mark.parametrize('mounted', [True, False])

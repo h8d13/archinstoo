@@ -19,36 +19,35 @@ def _repo(name: str, priority: bool = False) -> CustomRepository:
 
 
 @pytest.mark.parametrize(
-	'name', ['core', 'extra', 'options', 'multilib-testing', 'Core']
+	'name',
+	[
+		'core',
+		'extra',
+		'options',
+		'multilib-testing',
+		'Core',
+		# already taken
+		'vrch',
+		'VRCH',
+		'',
+		'   ',
+	],
 )
-def test_reserved_name_rejected(name: str) -> None:
-	assert CustomRepository.name_error(name, []) is not None
-
-
-@pytest.mark.parametrize('name', ['vrch', 'VRCH'])
-def test_taken_name_rejected(name: str) -> None:
+def test_unusable_name_rejected(name: str) -> None:
 	assert CustomRepository.name_error(name, ['vrch']) is not None
-
-
-@pytest.mark.parametrize('name', ['', '   '])
-def test_empty_name_rejected(name: str) -> None:
-	assert CustomRepository.name_error(name, []) is not None
 
 
 def test_free_name_accepted() -> None:
 	assert CustomRepository.name_error('vrch', ['other']) is None
 
 
-def test_config_with_duplicate_names_rejected() -> None:
-	args = [_repo('vrch').json(), _repo('vrch').json()]
-
-	with pytest.raises(ValueError, match='already exists'):
-		CustomRepository.parse_args(args)
-
-
-def test_config_with_reserved_name_rejected() -> None:
-	with pytest.raises(ValueError, match='reserved'):
-		CustomRepository.parse_args([_repo('core').json()])
+@pytest.mark.parametrize(
+	('names', 'error'),
+	[(['vrch', 'vrch'], 'already exists'), (['core'], 'reserved')],
+)
+def test_config_with_unusable_name_rejected(names: list[str], error: str) -> None:
+	with pytest.raises(ValueError, match=error):
+		CustomRepository.parse_args([_repo(name).json() for name in names])
 
 
 def _menu(

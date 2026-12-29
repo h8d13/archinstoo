@@ -54,9 +54,24 @@ def _part(start: Size, length: Size) -> PartitionModification:
 	)
 
 
-@pytest.mark.parametrize('wipe', [True, False])
-def test_partition_rejects_an_unaddressable_mbr_layout(wipe: bool) -> None:
-	# both paths: a fresh msdos table, and an existing one being added to
+@pytest.mark.parametrize(
+	('wipe', 'default'),
+	[
+		# both paths: a fresh msdos table, and an existing one being added to
+		(True, PartitionTable.MBR),
+		(False, PartitionTable.MBR),
+		# a UEFI disk on an MBR label: the handler default said GPT, so the
+		# ceiling used to be skipped here
+		(False, PartitionTable.GPT),
+	],
+)
+def test_partition_rejects_an_unaddressable_mbr_layout(
+	monkeypatch: pytest.MonkeyPatch, wipe: bool, default: PartitionTable
+) -> None:
+	# __init__ scans the host's real disks
+	handler = DeviceHandler.__new__(DeviceHandler)
+	wiped: list[BDevice] = []
+	monkeypatch.setattr(handler, 'wipe_dev', wiped.append)
 	device = _device(Size(4, Unit.TiB, S512), S512, table=PartitionTable.MBR)
 	mod = DeviceModification(
 		device=device,
@@ -66,7 +81,8 @@ def test_partition_rejects_an_unaddressable_mbr_layout(wipe: bool) -> None:
 	)
 
 	with pytest.raises(DiskError, match='ends past what msdos can address'):
-		DeviceHandler._validate_addressable(mod, PartitionTable.MBR)
+		handler.partition(mod, default)
+	assert wiped == []
 
 
 def test_partition_accepts_the_same_layout_on_gpt() -> None:
@@ -81,48 +97,27 @@ def test_partition_accepts_the_same_layout_on_gpt() -> None:
 	DeviceHandler._validate_addressable(mod, PartitionTable.GPT)
 
 
-def test_uefi_disk_on_an_mbr_label_is_still_checked() -> None:
-	# the handler default said GPT, so the ceiling used to be skipped here
-	device = _device(Size(4, Unit.TiB, S512), S512, table=PartitionTable.MBR)
-	mod = DeviceModification(
-		device=device,
-		wipe=False,
-		partitions=[_part(Size(1, Unit.MiB, S512), Size(3, Unit.TiB, S512))],
-	)
-
-	with pytest.raises(DiskError, match='ends past what msdos can address'):
-		DeviceHandler._validate_addressable(mod, PartitionTable.GPT)
-
-
 @pytest.mark.parametrize(
-	('total', 'sector_size', 'expected'),
+	('uefi', 'total', 'sector_size', 'expected'),
 	[
-		(Size(64, Unit.GiB, S512), S512, PartitionTable.MBR),
-		(Size(4, Unit.TiB, S512), S512, PartitionTable.GPT),
+		(False, Size(64, Unit.GiB, S512), S512, PartitionTable.MBR),
+		(False, Size(4, Unit.TiB, S512), S512, PartitionTable.GPT),
 		# the same disk fits inside MBR once the sectors are 4K
-		(Size(4, Unit.TiB, S4K), S4K, PartitionTable.MBR),
+		(False, Size(4, Unit.TiB, S4K), S4K, PartitionTable.MBR),
+		(True, Size(64, Unit.GiB, S512), S512, PartitionTable.GPT),
 	],
 )
-def test_default_table_flips_to_gpt_past_the_mbr_ceiling(
+def test_default_table_is_mbr_only_on_bios_below_the_ceiling(
 	monkeypatch: pytest.MonkeyPatch,
+	uefi: bool,
 	total: Size,
 	sector_size: SectorSize,
 	expected: PartitionTable,
 ) -> None:
 	monkeypatch.setattr(
-		'archinstoo.lib.hardware.SysInfo.has_uefi', staticmethod(lambda: False)
+		'archinstoo.lib.hardware.SysInfo.has_uefi', staticmethod(lambda: uefi)
 	)
 	assert default_partition_table(_device(total, sector_size)) == expected
-
-
-def test_default_table_stays_gpt_on_uefi(monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setattr(
-		'archinstoo.lib.hardware.SysInfo.has_uefi', staticmethod(lambda: True)
-	)
-	assert (
-		default_partition_table(_device(Size(64, Unit.GiB, S512), S512))
-		== PartitionTable.GPT
-	)
 
 
 @pytest.mark.parametrize(

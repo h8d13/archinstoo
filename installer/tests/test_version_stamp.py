@@ -2,8 +2,8 @@
 #
 # PKGBUILD owns pkgver/pkgrel. _version.py reads them in a checkout and falls
 # back to PKGSTAMP, which PKGBUILD build() rewrites via sed for the wheel.
-# These tests fail if a literal version creeps back into the source, or if the
-# sed expressions stop matching the line they stamp (which would ship a package
+# These tests fail if VERSION stops following PKGBUILD, or if the sed
+# expressions stop matching the line they stamp (which would ship a package
 # reporting 0.0.0-0).
 
 import re
@@ -14,11 +14,9 @@ import pytest
 
 import archinstoo._version
 from archinstoo._version import (
-	PKGSTAMP,
 	VERSION,
 	git_branch,
 	git_shash,
-	read_pkgbuild_version,
 	resolve_gitstat,
 )
 
@@ -27,33 +25,41 @@ PKGBUILDS = (ROOT / 'PKGBUILD', ROOT / 'installer' / 'PKGBUILD')
 VERSION_PY = ROOT / 'installer' / 'archinstoo' / '_version.py'
 
 
+def _bash(script: str, cwd: Path) -> str:
+	return subprocess.run(  # noqa: S603 - fixed argv
+		['bash', '-euc', script],  # noqa: S607 - bash from $PATH
+		cwd=cwd,
+		capture_output=True,
+		text=True,
+		check=True,
+	).stdout
+
+
 def test_version_comes_from_pkgbuild() -> None:
-	pkgver = read_pkgbuild_version()
-	assert pkgver is not None, f'{PKGBUILDS[0]} not readable from the checkout'
+	# as makepkg reads it
+	pkgver = _bash('. ./PKGBUILD; echo "$pkgver-$pkgrel"', ROOT).strip()
 	assert VERSION.startswith(f'{pkgver} (')
-
-
-def test_stamp_stays_a_placeholder() -> None:
-	# a real version here is a second source of truth: it would go stale
-	assert PKGSTAMP == '0.0.0-0'
 
 
 @pytest.mark.parametrize(
 	'pkgbuild', PKGBUILDS, ids=lambda p: p.relative_to(ROOT).as_posix()
 )
-def test_sed_stamp_matches_source(pkgbuild: Path) -> None:
-	# translate the PKGBUILD's own sed s/// into a python regex and apply it
-	sed = re.search(
-		r'sed -i \"s/(?P<pat>.+?)/(?P<repl>.*?)/\" archinstoo/_version\.py',
+def test_build_stamps_the_version(tmp_path: Path, pkgbuild: Path) -> None:
+	(stamp,) = re.findall(
+		r'^\s*(sed -i .* archinstoo/_version\.py)$',
 		pkgbuild.read_text(),
+		re.MULTILINE,
 	)
-	assert sed, f'no _version.py stamp found in {pkgbuild}'
+	source = VERSION_PY.read_text()
+	copy = tmp_path / 'archinstoo/_version.py'
+	copy.parent.mkdir()
+	copy.write_text(source)
 
-	stamped, count = re.subn(
-		sed['pat'], 'STAMPED', VERSION_PY.read_text(), flags=re.MULTILINE
-	)
-	assert count == 1, f'{pkgbuild} stamp matched {count} lines in _version.py'
-	assert 'STAMPED' in stamped
+	_bash(f'pkgver=9.8.7; pkgrel=6; {stamp}', tmp_path)
+
+	expected = source.replace("PKGSTAMP = '0.0.0-0'", "PKGSTAMP = '9.8.7-6'")
+	assert expected != source
+	assert copy.read_text() == expected
 
 
 def test_git_stat_describes_this_tree_not_the_cwd(

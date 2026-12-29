@@ -5,7 +5,10 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from archinstoo.lib.disk.device_handler import DeviceHandler, luks_child_mount
+import pytest
+
+from archinstoo.lib.disk import device_handler
+from archinstoo.lib.disk.device_handler import DeviceHandler
 from archinstoo.lib.models.device import (
 	BDevice,
 	DeviceModification,
@@ -20,6 +23,7 @@ from archinstoo.lib.models.device import (
 	Size,
 	Unit,
 	_DeviceInfo,
+	_PartitionInfo,
 )
 
 if TYPE_CHECKING:
@@ -52,20 +56,56 @@ LUKS_OPEN = {
 }
 
 
-def test_luks_child_mount_follows_crypt_child() -> None:
-	child = luks_child_mount(LsblkInfo.from_dict(LUKS_OPEN), Path('/mnt'))
-	assert child is not None
-	assert child.name == 'encrypted_p2'
-	assert child.fstype == 'ext4'
+def _pre_mounted(
+	monkeypatch: pytest.MonkeyPatch, lsblk: Mapping[str, object], base: str
+) -> PartitionModification | None:
+	monkeypatch.setattr(
+		device_handler,
+		'get_lsblk_info',
+		lambda _: LsblkInfo.from_dict(dict(lsblk)),
+	)
+	sector = SectorSize(512, Unit.B)
+	info = _PartitionInfo(
+		partition=None,  # type: ignore[arg-type]
+		name=None,
+		type=PartitionType.PRIMARY,
+		fs_type=FilesystemType.CRYPTO_LUKS,
+		path=Path('/dev/vda2'),
+		start=Size(1, Unit.MiB, sector),
+		length=Size(1, Unit.GiB, sector),
+		flags=[],
+		partn=2,
+		partuuid='a3a38bb4-cbe1-4540-9815-feea03ab6339',
+		uuid='999197b3-bcea-4f0e-9772-d3cef34abc10',
+		disk=None,  # type: ignore[arg-type]
+		mountpoints=[],
+	)
+	# __init__ scans the host's real disks through pyparted
+	handler = DeviceHandler.__new__(DeviceHandler)
+	return handler._pre_mounted_part(info, Path(base))
 
 
-def test_luks_child_mount_ignores_other_base() -> None:
-	assert luks_child_mount(LsblkInfo.from_dict(LUKS_OPEN), Path('/other')) is None
+def test_partition_follows_its_crypt_child(monkeypatch: pytest.MonkeyPatch) -> None:
+	part_mod = _pre_mounted(monkeypatch, LUKS_OPEN, '/mnt')
+
+	assert part_mod is not None
+	assert part_mod.dev_path == Path('/dev/vda2')
+	assert part_mod.fs_type == FilesystemType.EXT4
+	assert part_mod.mountpoint == Path('/')
+	assert part_mod.luks_mapper == 'encrypted_p2'
+	# the container's UUID, not the ext4 one: rd.luks.name= wants that one
+	assert part_mod.uuid == '999197b3-bcea-4f0e-9772-d3cef34abc10'
 
 
-def test_luks_child_mount_closed_container() -> None:
-	closed = {**LUKS_OPEN, 'children': []}
-	assert luks_child_mount(LsblkInfo.from_dict(closed), Path('/mnt')) is None
+@pytest.mark.parametrize(
+	('lsblk', 'base'),
+	[(LUKS_OPEN, '/other'), ({**LUKS_OPEN, 'children': []}, '/mnt')],
+	ids=['other base', 'closed container'],
+)
+def test_partition_without_a_mount_is_skipped(
+	monkeypatch: pytest.MonkeyPatch, lsblk: Mapping[str, object], base: str
+) -> None:
+	assert _pre_mounted(monkeypatch, lsblk, base) is None
 
 
 def _part(mapper: str | None) -> PartitionModification:

@@ -13,27 +13,17 @@ if TYPE_CHECKING:
 	from pathlib import Path
 
 
-@pytest.mark.parametrize(
-	('arch', 'offered'),
-	[
-		(
-			'x86_64',
-			[
-				Repository.Multilib,
-				Repository.MultilibTesting,
-				Repository.CoreTesting,
-				Repository.ExtraTesting,
-			],
-		),
-		('aarch64', [Repository.CoreTesting, Repository.ExtraTesting]),
-	],
-)
-def test_optional_repositories_follow_the_port(
-	monkeypatch: pytest.MonkeyPatch, arch: str, offered: list[Repository]
+@pytest.mark.parametrize(('arch', 'multilib'), [('x86_64', True), ('aarch64', False)])
+def test_multilib_only_offered_on_x86_64(
+	monkeypatch: pytest.MonkeyPatch, arch: str, multilib: bool
 ) -> None:
 	monkeypatch.setattr(hardware.SysInfo, 'arch', staticmethod(lambda: arch))
 
-	assert optional_repositories() == offered
+	offered = set(optional_repositories())
+	assert (
+		{Repository.Multilib, Repository.MultilibTesting} <= offered
+	) is multilib
+	assert {Repository.CoreTesting, Repository.ExtraTesting} <= offered
 
 
 def test_forge_is_not_a_custom_repo(

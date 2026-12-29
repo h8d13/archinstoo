@@ -22,10 +22,13 @@ _ARCH_HOST = Host.__dict__['running_from_arch_host']
 	('distro_id', 'on_iso', 'bootstrap', 'arch_host'),
 	[
 		('arch', False, False, True),
+		# Arch Linux ARM, per PKGBUILDs core/filesystem/os-release
 		('archarm', False, False, True),
 		('arch', True, False, False),
 		('arch', False, True, False),
 		('debian', False, False, False),
+		# no os-release
+		('', False, False, False),
 	],
 )
 def test_arch_host(
@@ -59,7 +62,8 @@ def test_prepare_skips_pacman_on_arch_host(
 ) -> None:
 	calls: list[str] = []
 	monkeypatch.setattr('sys.argv', ['archinstoo'])
-	monkeypatch.delenv('A2_DEPS_FETCHED', raising=False)
+	# not delenv: on an unset name that restores nothing, and _fetch_deps sets it
+	monkeypatch.setenv('A2_DEPS_FETCHED', '')
 	monkeypatch.setattr(archinstoo, 'is_root', lambda: True)
 	monkeypatch.setattr(archinstoo, '_log_env_info', lambda: None)
 	monkeypatch.setattr(archinstoo, '_check_online', lambda: 0)
@@ -77,13 +81,18 @@ def test_prepare_skips_pacman_on_arch_host(
 	assert archinstoo._prepare(offline=False) == 0
 	assert ('-Syy' in calls) is synced
 	# the host still gets a read-only -T; only -S would touch it
-	assert any(call.startswith('-T') for call in calls)
+	asked = next(call for call in calls if call.startswith('-T')).split()
+	assert set(deps.BASE) <= set(asked)
+	# Arch host/ISO ship the disk tools; --script bootstrap
+	# installs both into its root
+	assert set(deps.DISK) & set(asked) == (set(deps.DISK) if bootstrap else set())
 	assert not any(call.startswith('-S ') for call in calls)
 
 
 def _deptest_exits(monkeypatch: pytest.MonkeyPatch, code: int, log: bytes) -> None:
 	def run(args: str, **_: object) -> None:
-		raise SysCallError(f'pacman {args}', code, worker_log=log)
+		if code:
+			raise SysCallError(f'pacman {args}', code, worker_log=log)
 
 	monkeypatch.setattr(Pacman, 'run', staticmethod(run))
 
@@ -91,8 +100,11 @@ def _deptest_exits(monkeypatch: pytest.MonkeyPatch, code: int, log: bytes) -> No
 @pytest.mark.parametrize(
 	('code', 'log', 'missing'),
 	[
+		# e.g. git covered by a provides
+		(0, b'', []),
 		# 127: pacman names what is unsatisfied, pty noise is dropped
 		(127, b'warning: noise\r\nlvm2\r\ngit\r\n', ['lvm2', 'git']),
+		(127, b'warning: whatever\ngit\n', ['git']),
 		# any other exit: pacman itself failed, nothing known about the deps
 		(1, b'error: config file could not be read\r\n', None),
 		# 127 naming nothing we asked about: unreadable, not satisfied

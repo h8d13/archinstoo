@@ -10,6 +10,7 @@ import pytest
 
 from archinstoo.lib.disk import lvm
 from archinstoo.lib.exceptions import FetchError
+from archinstoo.lib.models.device import Unit
 from archinstoo.lib.utils import net
 
 if TYPE_CHECKING:
@@ -20,25 +21,22 @@ def _unreachable(*_: object, **__: object) -> None:
 	raise URLError('no route to host')
 
 
-def test_fetch_failure_is_fetch_error(monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setattr(net, 'urlopen', _unreachable)
-
-	with pytest.raises(FetchError):
-		net.fetch_data_from_url('https://example.org')
-
-
-def test_download_failure_is_fetch_error(
+def test_unreachable_is_fetch_error(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 	monkeypatch.setattr(net, 'urlopen', _unreachable)
 
 	with pytest.raises(FetchError):
+		net.fetch_data_from_url('https://example.org')
+	with pytest.raises(FetchError):
 		net.download_file_from_url('https://example.org/pkg', tmp_path / 'pkg')
 
 
-def test_non_http_scheme_is_fetch_error() -> None:
-	with pytest.raises(FetchError):
-		net.fetch_data_from_url('file:///etc/shadow')
+def test_non_http_scheme_is_fetch_error(tmp_path: Path) -> None:
+	# readable, so only the scheme can refuse it
+	(tmp_path / 'local').write_text('secret')
+	with pytest.raises(FetchError, match='non-http'):
+		net.fetch_data_from_url((tmp_path / 'local').as_uri())
 
 
 class _Report:
@@ -49,18 +47,25 @@ class _Report:
 		return self._data
 
 
-def _lvs(monkeypatch: pytest.MonkeyPatch, lv: list[dict[str, str]]) -> list[float]:
+def _lvs(
+	monkeypatch: pytest.MonkeyPatch, *reports: list[dict[str, str]]
+) -> list[float]:
 	sleeps: list[float] = []
-	monkeypatch.setattr(lvm, 'SysCommand', lambda _: _Report(lv))
+	pending = [_Report(lv) for lv in reports]
+	monkeypatch.setattr(lvm, 'SysCommand', lambda _: pending.pop(0))
 	monkeypatch.setattr('time.sleep', sleeps.append)
 	return sleeps
 
 
-def test_lvm_retries_empty_report(monkeypatch: pytest.MonkeyPatch) -> None:
-	sleeps = _lvs(monkeypatch, [])
+def test_lvm_waits_for_the_volume_to_show(monkeypatch: pytest.MonkeyPatch) -> None:
+	volume = {'lv_name': 'root', 'vg_name': 'vg', 'lv_size': '1073741824B'}
+	sleeps = _lvs(monkeypatch, [], [], [volume])
 
-	assert lvm.lvm_vol_info('vg', 'root') is None
-	assert len(sleeps) == 99
+	info = lvm.lvm_vol_info('vg', 'root')
+
+	assert info is not None
+	assert info.lv_size.convert(Unit.GiB).value == 1
+	assert len(sleeps) == 2
 
 
 def test_lvm_malformed_report_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:

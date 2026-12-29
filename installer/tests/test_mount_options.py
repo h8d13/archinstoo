@@ -1,9 +1,15 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from archinstoo.lib.disk import utils
+from archinstoo.lib.disk.mount import LayoutMounter
 from archinstoo.lib.models.device import (
 	BootMountOption,
+	DiskEncryption,
+	DiskLayoutConfiguration,
+	DiskLayoutType,
 	FilesystemType,
 	ModificationStatus,
 	PartitionFlag,
@@ -38,25 +44,30 @@ def _part(
 	)
 
 
-def test_esp_gets_hardening_and_masks() -> None:
-	part = _part('/efi', FilesystemType.FAT32, [PartitionFlag.ESP])
-	assert harden_boot_options(part, []) == BOOT_MEDIA + MASKS
-
-
-def test_xbootldr_gets_hardening_and_masks() -> None:
-	part = _part('/boot', FilesystemType.FAT32, [PartitionFlag.XBOOTLDR])
-	assert harden_boot_options(part, []) == BOOT_MEDIA + MASKS
-
-
-def test_ext4_xbootldr_keeps_nosymfollow_without_masks() -> None:
-	# XBOOTLDR is not required to be vfat
-	part = _part('/boot', FilesystemType.EXT4, [PartitionFlag.XBOOTLDR])
-	assert harden_boot_options(part, []) == BOOT_MEDIA
-
-
-def test_plain_boot_keeps_symlinks_and_gets_no_masks() -> None:
-	part = _part('/boot', FilesystemType.EXT4)
-	assert harden_boot_options(part, []) == HARDENED
+@pytest.mark.parametrize(
+	('mountpoint', 'fs_type', 'flags', 'expected'),
+	[
+		('/efi', FilesystemType.FAT32, [PartitionFlag.ESP], BOOT_MEDIA + MASKS),
+		(
+			'/boot',
+			FilesystemType.FAT32,
+			[PartitionFlag.XBOOTLDR],
+			BOOT_MEDIA + MASKS,
+		),
+		# XBOOTLDR is not required to be vfat
+		('/boot', FilesystemType.EXT4, [PartitionFlag.XBOOTLDR], BOOT_MEDIA),
+		# a plain /boot keeps symlinks
+		('/boot', FilesystemType.EXT4, [], HARDENED),
+	],
+	ids=['esp', 'vfat xbootldr', 'ext4 xbootldr', 'plain boot'],
+)
+def test_boot_partitions_are_hardened(
+	mountpoint: str,
+	fs_type: FilesystemType,
+	flags: list[PartitionFlag],
+	expected: list[str],
+) -> None:
+	assert harden_boot_options(_part(mountpoint, fs_type, flags), []) == expected
 
 
 def test_root_and_home_untouched() -> None:
@@ -99,3 +110,34 @@ def test_configured_mask_value_kept() -> None:
 	options = harden_boot_options(part, ['fmask=0022'])
 	assert 'fmask=0022' in options
 	assert 'fmask=0177' not in options
+
+
+@pytest.mark.parametrize('encrypted', [False, True])
+def test_mount_gets_the_hardened_options(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encrypted: bool
+) -> None:
+	ran: list[list[str]] = []
+	monkeypatch.setattr(utils, 'SysCommand', ran.append)
+	monkeypatch.setattr(
+		utils, 'get_lsblk_info', lambda _: SimpleNamespace(mountpoints=[])
+	)
+	boot = _part('/boot', FilesystemType.EXT4)
+	boot.dev_path = Path('/dev/vda1')
+	mapper = Path('/dev/mapper/boot')
+	mounter = LayoutMounter(
+		tmp_path,
+		DiskLayoutConfiguration(DiskLayoutType.Manual),
+		DiskEncryption(),
+	)
+
+	if encrypted:
+		luks = SimpleNamespace(mapper_dev=mapper)
+		mounter._mount_luks_partition(boot, luks)  # type: ignore[arg-type]
+	else:
+		mounter._mount_partition(boot)
+
+	dev = str(mapper if encrypted else boot.dev_path)
+	options = ','.join(HARDENED)
+	assert ran == [
+		['mount', '-o', options, '-t', 'ext4', dev, str(tmp_path / 'boot')]
+	]

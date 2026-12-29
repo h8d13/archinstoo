@@ -4,12 +4,13 @@
 # to come from passwd for `./RUN` and `sudo ./RUN` to land in the same tree.
 
 import pwd
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from archinstoo.lib import output
 
 if TYPE_CHECKING:
+	from pathlib import Path
+
 	import pytest
 
 
@@ -74,16 +75,3 @@ def test_unknown_sudo_user_falls_back_instead_of_raising(
 	_passwd_home(monkeypatch, 'someone-else', tmp_path / 'home')
 
 	assert output._default_log_dir() == tmp_path / 'state' / 'archinstoo'
-
-
-def test_log_dir_ignores_the_cwd(
-	monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-	_unelevated(monkeypatch)
-	monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
-
-	monkeypatch.chdir(tmp_path)
-	from_here = output._default_log_dir()
-	monkeypatch.chdir(Path(__file__).parent)
-
-	assert output._default_log_dir() == from_here

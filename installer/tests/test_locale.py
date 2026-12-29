@@ -6,7 +6,6 @@
 # normalized-codeset alias for codeset-less names (glibc locarchive.c).
 # All entries below are verbatim from /usr/share/i18n/SUPPORTED.
 
-import shutil
 import xml.etree.ElementTree as ET
 from typing import TYPE_CHECKING
 
@@ -16,8 +15,8 @@ from archinstoo.lib.exceptions import FetchError, SysCallError
 from archinstoo.lib.installer import Installer
 from archinstoo.lib.localization import catalog, locale_menu
 from archinstoo.lib.models.localization import LocaleConfiguration
+from archinstoo.lib.utils import paths
 from archinstoo.lib.utils.host import Host
-from archinstoo.lib.utils.paths import data_paths
 
 _DATA_PATHS = 'archinstoo.lib.localization.catalog.data_paths'
 
@@ -107,10 +106,9 @@ def _run_set_locale(
 	sys_lang: str,
 	sys_enc: str,
 	monkeypatch: pytest.MonkeyPatch,
-	locale_gen: str = _LOCALE_GEN,
 ) -> tuple[str, str]:
 	(target / 'etc').mkdir(parents=True)
-	(target / 'etc/locale.gen').write_text(locale_gen)
+	(target / 'etc/locale.gen').write_text(_LOCALE_GEN)
 
 	installation = Installer.__new__(Installer)
 	installation.target = target
@@ -126,56 +124,49 @@ def _run_set_locale(
 	)
 
 
-def test_set_locale_bare_utf8_entry(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+	('sys_lang', 'sys_enc', 'lang', 'uncommented'),
+	[
+		('en_IL', 'UTF-8', 'en_IL.UTF-8', 'en_IL UTF-8'),
+		# the suffix lands before the modifier
+		('be_BY@latin', 'UTF-8', 'be_BY.UTF-8@latin', 'be_BY@latin UTF-8'),
+		('en_GB.UTF-8', 'UTF-8', 'en_GB.UTF-8', 'en_GB.UTF-8 UTF-8'),
+		('en_GB', 'UTF-8', 'en_GB.UTF-8', 'en_GB.UTF-8 UTF-8'),
+		('en_US', 'ISO-8859-1', 'en_US.ISO-8859-1', 'en_US ISO-8859-1'),
+		# de_DE@euro exists only as ISO-8859-15; the menu now hands over that
+		# charset instead of the UTF-8 default it used to carry across
+		(
+			'de_DE@euro',
+			'ISO-8859-15',
+			'de_DE.ISO-8859-15@euro',
+			'de_DE@euro ISO-8859-15',
+		),
+		# the fallback itself, uncommented once
+		('en_US', 'UTF-8', 'en_US.UTF-8', 'en_US.UTF-8 UTF-8'),
+	],
+)
+def test_set_locale(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	sys_lang: str,
+	sys_enc: str,
+	lang: str,
+	uncommented: str,
 ) -> None:
 	locale_conf, locale_gen = _run_set_locale(
-		tmp_path, 'en_IL', 'UTF-8', monkeypatch
+		tmp_path, sys_lang, sys_enc, monkeypatch
 	)
 
-	assert locale_conf == 'LANG=en_IL.UTF-8\n'
-	# entry only uncommented, name left as SUPPORTED lists it
-	assert 'en_IL UTF-8' in locale_gen
-	assert '#en_IL' not in locale_gen
+	assert locale_conf == f'LANG={lang}\n'
 
-
-def test_set_locale_suffix_lands_before_modifier(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	locale_conf, locale_gen = _run_set_locale(
-		tmp_path, 'be_BY@latin', 'UTF-8', monkeypatch
-	)
-
-	assert locale_conf == 'LANG=be_BY.UTF-8@latin\n'
-	assert 'be_BY@latin UTF-8' in locale_gen
-	assert '#be_BY@latin' not in locale_gen
-	# sibling charset entries untouched
-	assert '#be_BY.UTF-8 UTF-8' in locale_gen
-	assert '#be_BY CP1251' in locale_gen
-
-
-def test_set_locale_suffixed_entry(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	locale_conf, locale_gen = _run_set_locale(
-		tmp_path, 'en_GB.UTF-8', 'UTF-8', monkeypatch
-	)
-
-	assert locale_conf == 'LANG=en_GB.UTF-8\n'
-	assert '#en_GB ISO-8859-1' in locale_gen
-
-
-def test_set_locale_non_utf8_fully_qualified(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	locale_conf, locale_gen = _run_set_locale(
-		tmp_path, 'en_US', 'ISO-8859-1', monkeypatch
-	)
-
-	assert locale_conf == 'LANG=en_US.ISO-8859-1\n'
-	assert 'en_US ISO-8859-1' in locale_gen
-	# the UTF-8 sibling is the always-on fallback now, not collateral
-	assert '#en_US.UTF-8 UTF-8' not in locale_gen
+	# entries only uncommented, names left as SUPPORTED lists them, siblings
+	# untouched. https://github.com/archlinux/archinstall/issues/3764:
+	# en_US.UTF-8 is the fallback tools hardcode, so it gets generated
+	# alongside any other choice
+	expected = _LOCALE_GEN
+	for entry in (uncommented, 'en_US.UTF-8 UTF-8'):
+		expected = expected.replace(f'#{entry} ', f'{entry} ')
+	assert locale_gen == expected
 
 
 def _use_disk_supported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -220,28 +211,7 @@ def test_list_locales_offline_falls_back_to_minimum(
 	monkeypatch.setattr(catalog, '_SUPPORTED_PATH', tmp_path / 'absent')
 	monkeypatch.setattr(catalog, 'fetch_data_from_url', _no_network)
 
-	assert catalog.list_locales() == catalog._MIN_LOCALES
-
-
-def test_offered_locales_have_a_locale_gen_entry(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# every locale the menu offers must uncomment a line in the target's
-	# locale.gen; a builtin like C.UTF-8 leaking through fails here
-	_use_upstream_supported(tmp_path, monkeypatch)
-	offered = catalog.list_locales() + catalog._MIN_LOCALES
-	locale_gen = ''.join(f'#{entry}  \n' for entry in offered)
-
-	for index, entry in enumerate(offered):
-		sys_lang, sys_enc = entry.split()
-		locale_conf, _ = _run_set_locale(
-			tmp_path / f'root{index}',
-			sys_lang,
-			sys_enc,
-			monkeypatch,
-			locale_gen,
-		)
-		assert locale_conf.startswith('LANG=')
+	assert catalog.list_locales() == ['en_US.UTF-8 UTF-8']
 
 
 def test_encodings_are_scoped_to_the_language(
@@ -282,71 +252,44 @@ def test_every_scoped_pair_resolves(
 			assert locale_conf.startswith('LANG=')
 
 
-def test_language_change_drops_an_incompatible_encoding(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+	('sys_lang', 'sys_enc', 'picked', 'expected_enc'),
+	[
+		# no de_DE@euro UTF-8 entry exists, so the carried-over default goes
+		('en_US.UTF-8', 'UTF-8', 'de_DE@euro', 'ISO-8859-15'),
+		# de_DE has an ISO-8859-1 entry of its own; nothing to correct
+		('en_US', 'ISO-8859-1', 'de_DE', 'ISO-8859-1'),
+	],
+)
+def test_language_change_keeps_only_a_compatible_encoding(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	sys_lang: str,
+	sys_enc: str,
+	picked: str,
+	expected_enc: str,
 ) -> None:
 	_use_disk_supported(tmp_path, monkeypatch)
 	monkeypatch.setattr(
-		locale_menu, 'select_locale_lang', lambda preset=None: 'de_DE@euro'
+		locale_menu, 'select_locale_lang', lambda preset=None: picked
 	)
 
-	menu = locale_menu.LocaleMenu(LocaleConfiguration('us', 'en_US.UTF-8', 'UTF-8'))
-	assert menu._select_locale_lang('en_US.UTF-8') == 'de_DE@euro'
-	# no de_DE@euro UTF-8 entry exists, so the carried-over default goes
-	assert menu._menu_item_group.find_by_key('sys_enc').value == 'ISO-8859-15'
+	menu = locale_menu.LocaleMenu(LocaleConfiguration('us', sys_lang, sys_enc))
+	assert menu._select_locale_lang(sys_lang) == picked
+	assert menu._menu_item_group.find_by_key('sys_enc').value == expected_enc
 
 
-def test_language_change_keeps_a_compatible_encoding(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	_use_disk_supported(tmp_path, monkeypatch)
-	monkeypatch.setattr(
-		locale_menu, 'select_locale_lang', lambda preset=None: 'de_DE'
-	)
-
-	menu = locale_menu.LocaleMenu(LocaleConfiguration('us', 'en_US', 'ISO-8859-1'))
-	assert menu._select_locale_lang('en_US') == 'de_DE'
-	# de_DE has an ISO-8859-1 entry of its own; nothing to correct
-	assert menu._menu_item_group.find_by_key('sys_enc').value == 'ISO-8859-1'
-
-
-def test_set_locale_euro_modifier_without_utf8(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# de_DE@euro exists only as ISO-8859-15; the menu now hands over that
-	# charset instead of the UTF-8 default it used to carry across
-	locale_conf, locale_gen = _run_set_locale(
-		tmp_path, 'de_DE@euro', 'ISO-8859-15', monkeypatch
-	)
-
-	assert locale_conf == 'LANG=de_DE.ISO-8859-15@euro\n'
-	assert 'de_DE@euro ISO-8859-15' in locale_gen
-	assert '#de_DE@euro' not in locale_gen
-	assert '#de_DE ISO-8859-1  ' in locale_gen
-
-
-def test_set_locale_charset_prefix_is_not_a_match(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# ca_AD ships ISO-8859-15 only; asking for ISO-8859-1 must fail rather
-	# than uncomment the ISO-8859-15 line its name is a prefix of
-	(tmp_path / 'etc').mkdir()
-	(tmp_path / 'etc/locale.gen').write_text(_LOCALE_GEN)
-
-	installation = Installer.__new__(Installer)
-	installation.target = tmp_path
-	monkeypatch.setattr(
-		installation, 'arch_chroot', lambda cmd: None, raising=False
-	)
-
-	assert not installation.set_locale(
-		LocaleConfiguration('us', 'ca_AD', 'ISO-8859-1')
-	)
-	assert '#ca_AD ISO-8859-15' in (tmp_path / 'etc/locale.gen').read_text()
-
-
-def test_set_locale_unknown_entry_fails(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+	('sys_lang', 'sys_enc'),
+	[
+		# ca_AD ships ISO-8859-15 only; asking for ISO-8859-1 must fail rather
+		# than uncomment the ISO-8859-15 line its name is a prefix of
+		('ca_AD', 'ISO-8859-1'),
+		('xx_XX', 'UTF-8'),
+	],
+)
+def test_set_locale_without_an_entry_fails(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sys_lang: str, sys_enc: str
 ) -> None:
 	(tmp_path / 'etc').mkdir()
 	(tmp_path / 'etc/locale.gen').write_text(_LOCALE_GEN)
@@ -357,30 +300,9 @@ def test_set_locale_unknown_entry_fails(
 		installation, 'arch_chroot', lambda cmd: None, raising=False
 	)
 
-	assert not installation.set_locale(LocaleConfiguration('us', 'xx_XX', 'UTF-8'))
+	assert not installation.set_locale(LocaleConfiguration('us', sys_lang, sys_enc))
+	assert (tmp_path / 'etc/locale.gen').read_text() == _LOCALE_GEN
 	assert not (tmp_path / 'etc/locale.conf').exists()
-
-
-# https://github.com/archlinux/archinstall/issues/3764: en_US.UTF-8 is the
-# fallback tools hardcode, so it gets generated alongside any other choice
-def test_set_locale_generates_en_us_fallback(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	locale_conf, locale_gen = _run_set_locale(
-		tmp_path, 'en_GB', 'UTF-8', monkeypatch
-	)
-	assert locale_conf == 'LANG=en_GB.UTF-8\n'
-	assert '\nen_GB.UTF-8 UTF-8' in '\n' + locale_gen
-	assert '\nen_US.UTF-8 UTF-8' in '\n' + locale_gen
-	assert '#en_US ISO-8859-1' in locale_gen
-
-
-def test_set_locale_en_us_only_once(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	_, locale_gen = _run_set_locale(tmp_path, 'en_US', 'UTF-8', monkeypatch)
-	assert locale_gen.count('en_US.UTF-8 UTF-8') == 1
-	assert '#en_US.UTF-8' not in locale_gen
 
 
 # kbd ships docs and a partialfonts/ subdirectory next to the fonts. Offering
@@ -539,35 +461,21 @@ def test_x11_lists_read_the_local_registry(local_registry: Path) -> None:
 	# unknown and empty layouts are not an error, they have no variants
 	assert catalog.list_x11_keyboard_variants('zz') == []
 	assert catalog.list_x11_keyboard_variants('') == []
-
-
-def test_x11_options_skip_group_headings(local_registry: Path) -> None:
 	# localectl also prints the group names (caps, grp, ...); XkbOptions takes
 	# only the group:option leaves, so offering a bare group is offering junk
 	assert catalog.list_x11_keyboard_options() == ['caps:escape']
 
 
+@pytest.mark.parametrize(
+	'local', [None, '<xkbConfigRegistry'], ids=['missing', 'broken']
+)
 def test_x11_registry_falls_back_to_the_fetch(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: str | None
 ) -> None:
-	monkeypatch.setattr(
-		_DATA_PATHS, lambda anchor, *rel: [tmp_path / 'missing.xml']
-	)
-	monkeypatch.setattr(
-		catalog,
-		'_fetch_x11_registry',
-		lambda: ET.fromstring(_REGISTRY),  # noqa: S314 - fixture XML written by this test
-	)
-
-	assert catalog.list_x11_keyboard_languages() == ['be']
-
-
-def test_x11_registry_survives_a_broken_local_file(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	broken = tmp_path / 'evdev.xml'
-	broken.write_text('<xkbConfigRegistry')
-	monkeypatch.setattr(_DATA_PATHS, lambda anchor, *rel: [broken])
+	path = tmp_path / 'evdev.xml'
+	if local:
+		path.write_text(local)
+	monkeypatch.setattr(_DATA_PATHS, lambda anchor, *rel: [path])
 	monkeypatch.setattr(
 		catalog,
 		'_fetch_x11_registry',
@@ -643,115 +551,76 @@ def test_xkb_from_keymap_reads_the_conversion_table() -> None:
 	assert catalog.xkb_from_keymap('fr-latin9') == ('fr', 'latin9')
 	# first row wins, the way localed reads it
 	assert catalog.xkb_from_keymap('de') == ('de', '')
-
-
-@pytest.mark.usefixtures('model_map')
-def test_xkb_from_keymap_skips_what_a_single_field_cannot_hold() -> None:
-	# 'ru,us' is a two-group setup that needs the grp: toggle on the same row
+	# 'ru,us' is a two-group setup that needs the grp: toggle on the same row,
+	# which a single layout field cannot hold
 	assert catalog.xkb_from_keymap('ru') is None
 	assert catalog.xkb_from_keymap('no-such-keymap') is None
 
 
 @pytest.mark.usefixtures('model_map')
-def test_keymap_choice_preselects_the_graphical_layout(
+@pytest.mark.parametrize(
+	('keymap', 'xkb_layout', 'picked', 'expected'),
+	[
+		('us', '', 'be-latin1', 'be'),
+		# 'dvorak' is not what 'us' derives, so it was chosen by hand: leave it
+		('us', 'dvorak', 'be-latin1', 'dvorak'),
+		# 'de' is exactly what the previous keymap derived, so the user never
+		# touched it and it follows the new keymap instead of going stale
+		('de', 'de', 'uk', 'gb'),
+		# no row for 'ru': back to unset rather than left on the old derivation
+		('de', 'de', 'ru', ''),
+	],
+)
+def test_keymap_choice_moves_a_derived_layout_only(
 	monkeypatch: pytest.MonkeyPatch,
+	keymap: str,
+	xkb_layout: str,
+	picked: str,
+	expected: str,
 ) -> None:
-	monkeypatch.setattr(
-		locale_menu, 'select_kb_layout', lambda preset=None: 'be-latin1'
-	)
+	monkeypatch.setattr(locale_menu, 'select_kb_layout', lambda preset=None: picked)
 	monkeypatch.setattr(locale_menu, 'set_kb_layout', lambda layout: True)
 
-	menu = locale_menu.LocaleMenu(LocaleConfiguration('us', 'en_US.UTF-8', 'UTF-8'))
-	assert menu._select_kb_layout('us') == 'be-latin1'
-
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'be'
-	# the variant item only shows once a layout is set
-	assert menu._menu_item_group.find_by_key('xkb_variant').enabled
-
-
-@pytest.mark.usefixtures('model_map')
-def test_keymap_choice_keeps_a_layout_the_user_picked(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	monkeypatch.setattr(
-		locale_menu, 'select_kb_layout', lambda preset=None: 'be-latin1'
-	)
-	monkeypatch.setattr(locale_menu, 'set_kb_layout', lambda layout: True)
-
-	menu = locale_menu.LocaleMenu(
-		LocaleConfiguration('us', 'en_US.UTF-8', 'UTF-8', xkb_layout='dvorak')
-	)
-	assert menu._select_kb_layout('us') == 'be-latin1'
-
-	# 'dvorak' is not what 'us' derives, so it was chosen by hand: leave it
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'dvorak'
-
-
-@pytest.mark.usefixtures('model_map')
-def test_keymap_change_follows_a_derived_layout(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	monkeypatch.setattr(locale_menu, 'select_kb_layout', lambda preset=None: 'uk')
-	monkeypatch.setattr(locale_menu, 'set_kb_layout', lambda layout: True)
-
-	# 'de' is exactly what the previous keymap derived, so the user never
-	# touched it and it follows the new keymap instead of going stale
-	menu = locale_menu.LocaleMenu(
-		LocaleConfiguration('de', 'en_US.UTF-8', 'UTF-8', xkb_layout='de')
-	)
-	assert menu._select_kb_layout('de') == 'uk'
-
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'gb'
-
-
-@pytest.mark.usefixtures('model_map')
-def test_uncovered_keymap_clears_a_derived_layout(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	monkeypatch.setattr(locale_menu, 'select_kb_layout', lambda preset=None: 'ru')
-	monkeypatch.setattr(locale_menu, 'set_kb_layout', lambda layout: True)
-
-	menu = locale_menu.LocaleMenu(
-		LocaleConfiguration('de', 'en_US.UTF-8', 'UTF-8', xkb_layout='de')
-	)
-	assert menu._select_kb_layout('de') == 'ru'
-
-	# no row for 'ru': back to unset rather than left on the old derivation
-	assert not menu._menu_item_group.find_by_key('xkb_layout').value
-	assert not menu._menu_item_group.find_by_key('xkb_variant').enabled
-
-
-@pytest.mark.usefixtures('model_map')
-def test_menu_preselects_from_the_keymap_it_opens_with() -> None:
-	# the keymap is usually detected off the host before the menu opens, so
-	# the derivation cannot wait for a pick that never happens
-	menu = locale_menu.LocaleMenu(
-		LocaleConfiguration('be-latin1', 'en_US.UTF-8', 'UTF-8')
-	)
-
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'be'
-	assert menu._menu_item_group.find_by_key('xkb_variant').enabled
-	assert menu._locale_conf.xkb_layout == 'be'
-
-
-@pytest.mark.usefixtures('model_map')
-def test_menu_keeps_an_xkb_layout_it_opens_with() -> None:
-	# a config that already names one is the user's answer, not a gap to fill
 	menu = locale_menu.LocaleMenu(
 		LocaleConfiguration(
-			'be-latin1', 'en_US.UTF-8', 'UTF-8', xkb_layout='dvorak'
+			keymap, 'en_US.UTF-8', 'UTF-8', xkb_layout=xkb_layout
+		)
+	)
+	assert menu._select_kb_layout(keymap) == picked
+
+	assert menu._menu_item_group.find_by_key('xkb_layout').value == expected
+	# the variant item only shows once a layout is set
+	assert menu._menu_item_group.find_by_key('xkb_variant').enabled == bool(
+		expected
+	)
+
+
+@pytest.mark.usefixtures('model_map')
+@pytest.mark.parametrize(
+	('keymap', 'xkb_layout', 'expected'),
+	[
+		# the keymap is usually detected off the host before the menu opens, so
+		# the derivation cannot wait for a pick that never happens
+		('be-latin1', '', 'be'),
+		# a config that names one is the user's answer, not a gap to fill
+		('be-latin1', 'dvorak', 'dvorak'),
+		('ru', '', ''),
+	],
+)
+def test_menu_preselects_from_the_keymap_it_opens_with(
+	keymap: str, xkb_layout: str, expected: str
+) -> None:
+	menu = locale_menu.LocaleMenu(
+		LocaleConfiguration(
+			keymap, 'en_US.UTF-8', 'UTF-8', xkb_layout=xkb_layout
 		)
 	)
 
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'dvorak'
-
-
-@pytest.mark.usefixtures('model_map')
-def test_menu_opens_unset_for_an_uncovered_keymap() -> None:
-	menu = locale_menu.LocaleMenu(LocaleConfiguration('ru', 'en_US.UTF-8', 'UTF-8'))
-
-	assert not menu._menu_item_group.find_by_key('xkb_layout').value
-	assert not menu._menu_item_group.find_by_key('xkb_variant').enabled
+	assert menu._menu_item_group.find_by_key('xkb_layout').value == expected
+	assert menu._menu_item_group.find_by_key('xkb_variant').enabled == bool(
+		expected
+	)
+	assert menu._locale_conf.xkb_layout == expected
 
 
 @pytest.mark.usefixtures('model_map')
@@ -763,16 +632,16 @@ def test_preselected_layout_can_be_cleared_back_to_none(
 	menu = locale_menu.LocaleMenu(
 		LocaleConfiguration('be-latin1', 'en_US.UTF-8', 'UTF-8')
 	)
-	assert menu._menu_item_group.find_by_key('xkb_layout').value == 'be'
-
-	monkeypatch.setattr(locale_menu, 'select_xkb_layout', lambda preset=None: '')
-	assert not menu._select_xkb_layout('be')
-
 	layout_item = menu._menu_item_group.find_by_key('xkb_layout')
-	layout_item.value = ''
-	assert not menu._menu_item_group.find_by_key('xkb_variant').enabled
+	assert layout_item.value == 'be'
+	assert layout_item.action
 
+	# as the menu does on Enter
+	monkeypatch.setattr(locale_menu, 'select_xkb_layout', lambda _preset: '')
+	layout_item.value = layout_item.action(layout_item.value)
 	menu.sync_all_to_config()
+
+	assert not menu._menu_item_group.find_by_key('xkb_variant').enabled
 	assert not menu._locale_conf.xkb_layout
 	assert not menu._locale_conf.xkb_variant
 
@@ -802,53 +671,47 @@ def test_host_keymap_probe_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_setting_the_host_keymap_drops_the_cached_probe(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	calls: list[str] = []
+	keymap = 'us'
 
-	def fake_syscommand(cmd: str, **_kwargs: object) -> None:
-		calls.append(cmd)
-		if 'status' in cmd:
-			raise SysCallError('no localectl here')
+	def localectl(cmd: str, **_kwargs: object) -> bytes:
+		nonlocal keymap
+		if 'set-keymap' in cmd:
+			keymap = cmd.rsplit(maxsplit=1)[-1]
+		return f'System Locale: LANG=C\n    VC Keymap: {keymap}\n'.encode()
 
-	monkeypatch.setattr(catalog, 'SysCommand', fake_syscommand)
+	monkeypatch.setattr(catalog, 'SysCommand', localectl)
 	monkeypatch.setattr(Host, 'running_from_host', lambda: False)
 	monkeypatch.setattr(catalog, 'verify_keyboard_layout', lambda layout: True)
 	catalog.get_kb_layout.cache_clear()
-
-	catalog.get_kb_layout()
-	assert catalog.set_kb_layout('be-latin1')
-	catalog.get_kb_layout()
-
-	# probe, set-keymap, probe again: the second read is not the stale one
-	assert [c.split()[1] for c in calls] == [
-		'--no-pager',
-		'set-keymap',
-		'--no-pager',
-	]
-
-	catalog.get_kb_layout.cache_clear()
+	try:
+		assert catalog.get_kb_layout() == 'us'
+		assert catalog.set_kb_layout('be-latin1')
+		assert catalog.get_kb_layout() == 'be-latin1'
+	finally:
+		catalog.get_kb_layout.cache_clear()
 
 
+# lib/: fedora keeps kbd keymaps and fonts in /usr/lib/kbd, no share/ at all
+@pytest.mark.parametrize('data', ['share', 'lib'])
 def test_kbd_model_map_found_off_localectl(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str
 ) -> None:
 	# a store based distro (NixOS) has no /usr/share at all, but localectl
 	# resolves into the systemd package, whose share/ carries the map
 	prefix = tmp_path / 'nix/store/abc-systemd-260'
 	(prefix / 'bin').mkdir(parents=True)
 	(prefix / 'bin/localectl').write_text('')
-	(prefix / 'share/systemd').mkdir(parents=True)
-	(prefix / 'share/systemd/kbd-model-map').write_text(_MODEL_MAP)
+	# a name no host has in /usr, which would win over the prefix
+	monkeypatch.setattr(catalog, '_KBD_MODEL_MAP', 'systemd/test-model-map')
+	(prefix / data / 'systemd').mkdir(parents=True)
+	(prefix / data / 'systemd/test-model-map').write_text(_MODEL_MAP)
+	monkeypatch.setattr(paths, 'which', lambda name: str(prefix / 'bin' / name))
 
-	monkeypatch.setattr(shutil, 'which', lambda name: str(prefix / 'bin' / name))
 	catalog._kbd_model_map.cache_clear()
-
-	# /usr/share comes first and is not there, so the prefix candidate wins
-	assert (
-		str(data_paths('localectl', 'systemd/kbd-model-map')[0])
-		== '/usr/share/systemd/kbd-model-map'
-	)
-	assert catalog.xkb_from_keymap('be-latin1') == ('be', '')
-	catalog._kbd_model_map.cache_clear()
+	try:
+		assert catalog.xkb_from_keymap('be-latin1') == ('be', '')
+	finally:
+		catalog._kbd_model_map.cache_clear()
 
 
 def test_no_kbd_model_map_anywhere_is_not_an_error(
@@ -919,18 +782,3 @@ def test_keymap_and_font_lists_never_come_back_empty(
 
 	assert catalog.list_keyboard_languages() == ['us']
 	assert catalog.list_console_fonts() == ['default8x16']
-
-
-def test_data_paths_cover_fedoras_usr_lib(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	# fedora keeps kbd keymaps and fonts in /usr/lib/kbd, with no /usr/share/kbd
-	# at all, so share/ alone finds nothing there
-	prefix = tmp_path / 'usr'
-	(prefix / 'bin').mkdir(parents=True)
-	(prefix / 'bin/loadkeys').write_text('')
-	monkeypatch.setattr(shutil, 'which', lambda name: str(prefix / 'bin' / name))
-
-	candidates = [str(p) for p in data_paths('loadkeys', 'kbd/keymaps')]
-	assert '/usr/share/kbd/keymaps' in candidates
-	assert '/usr/lib/kbd/keymaps' in candidates

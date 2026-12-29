@@ -1,50 +1,45 @@
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from archinstoo.lib.args import ArchConfigHandler
 from archinstoo.lib.configuration import ConfigStore
 
 if TYPE_CHECKING:
+	from pathlib import Path
+
 	import pytest
 
 
 def test_user_config_roundtrip(
+	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 	config_fixture: Path,
 ) -> None:
-	monkeypatch.setattr('sys.argv', ['archinstoo', '--config', str(config_fixture)])
-
-	handler = ArchConfigHandler()
-	arch_config = handler.config
-
-	store = ConfigStore(arch_config)
-
-	test_out_file = Path('/tmp/') / ConfigStore._USER_CONFIG_FILENAME
+	# pinned to absent: a host with a /dev/sda would validate the fixture's
+	# partitions against that disk
 	monkeypatch.setattr(
-		ConfigStore,
-		'_saved_config_path',
-		classmethod(lambda cls: test_out_file),
+		'archinstoo.lib.disk.device_handler.DeviceHandler.get_device',
+		lambda self, path: None,
+	)
+	monkeypatch.setattr('sys.argv', ['archinstoo', '--config', str(config_fixture)])
+	saved = tmp_path / 'state' / ConfigStore._USER_CONFIG_FILENAME
+	monkeypatch.setattr(
+		ConfigStore, '_saved_config_path', classmethod(lambda cls: saved)
 	)
 
-	store.save()
+	assert ConfigStore(ArchConfigHandler().config).save()
 
-	result = json.loads(test_out_file.read_text())
+	assert 'password_hash' not in saved.read_text()
+	result = json.loads(saved.read_text())
 	expected = json.loads(config_fixture.read_text())
-
-	# the parsed config will check if the given device exists otherwise
-	# it will ignore the modification; as this test will run on various local
-	# systems and the CI pipeline there's no good way specify a real device so we'll
-	# simply copy the expected result to the actual result
-	result['disk_config']['config_type'] = expected['disk_config']['config_type']
-	result['disk_config']['device_modifications'] = expected['disk_config'][
-		'device_modifications'
-	]
-
-	assert json.dumps(
-		result['pacman_config'],
-		sort_keys=True,
-	) == json.dumps(
-		expected['pacman_config'],
-		sort_keys=True,
-	)
+	# script follows the command line, disk_config needs the device, the rest
+	# gain defaults the fixture leaves out (auth_config loses the hash)
+	for key in (
+		'script',
+		'disk_config',
+		'auth_config',
+		'bootloader_config',
+		'swap',
+	):
+		del expected[key]
+	assert {key: result[key] for key in expected} == expected

@@ -7,10 +7,16 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from archinstoo.lib.models.device import (
 	BDevice,
 	DiskLayoutConfiguration,
+	FilesystemType,
+	ModificationStatus,
+	PartitionModification,
 	PartitionTable,
+	PartitionType,
 	SectorSize,
 	Size,
 	Unit,
@@ -82,3 +88,47 @@ def test_resume_parses_partition_without_mountpoint(config_fixture: Path) -> Non
 		None,
 	]
 	assert all(p.dev_path is None for p in parsed)
+
+
+EXAMPLES = Path(__file__).parents[1] / 'examples'
+
+
+@pytest.mark.parametrize(
+	'name',
+	[
+		path.name
+		for path in sorted(EXAMPLES.glob('*.json'))
+		if json.loads(path.read_text()).get('disk_config')
+	],
+)
+def test_example_layout_survives_a_round_trip(name: str) -> None:
+	raw = json.loads((EXAMPLES / name).read_text())['disk_config']
+	device_path = Path(raw['device_modifications'][0]['device'])
+	handler = _StubDeviceHandler(_stub_device(device_path))
+
+	config = DiskLayoutConfiguration.parse_arg(raw, device_handler=handler)  # type: ignore[arg-type]
+	assert config is not None
+	(mod,) = config.device_modifications
+	assert len(mod.partitions) == len(raw['device_modifications'][0]['partitions'])
+	# one made in the menu: its obj_id was once a UUID, and a str once loaded,
+	# so as a dict key the same partition sat in two buckets
+	mod.partitions.append(
+		PartitionModification(
+			status=ModificationStatus.CREATE,
+			type=PartitionType.PRIMARY,
+			start=Size(500, Unit.GiB, SectorSize.default()),
+			length=Size(1, Unit.GiB, SectorSize.default()),
+			fs_type=FilesystemType.EXT4,
+			mountpoint=Path('/srv'),
+		)
+	)
+	again = DiskLayoutConfiguration.parse_arg(
+		json.loads(json.dumps(jsonify(config.json()))),
+		device_handler=handler,  # type: ignore[arg-type]
+	)
+	assert again is not None
+
+	(mod_again,) = again.device_modifications
+	assert {p: p.mountpoint for p in mod.partitions} == {
+		p: p.mountpoint for p in mod_again.partitions
+	}

@@ -60,6 +60,14 @@ repos:
       language: python
       types: [python]
       files: ^installer/archinstoo/
+    # inline `# why` comments, the package banner and grimoire aside
+    - id: no-docstrings
+      name: no-docstrings
+      entry: python .github/hooks/no_docstrings.py
+      language: python
+      types: [python]
+      files: ^installer/(archinstoo|tests)/
+      exclude: (__init__|grimoire)\.py$
     - id: lint-imports
       name: lint-imports
       # sibling-acyclicity contract in installer/pyproject.toml
