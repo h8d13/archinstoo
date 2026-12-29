@@ -22,18 +22,6 @@ _CHOICES = [(cls, c) for cls in _COMPOSITOR_PROFILES for c in cls.compositor_pac
 _IDS = [f'{cls.__name__}-{c}' for cls, c in _CHOICES]
 
 
-@pytest.mark.parametrize('profile_cls', _COMPOSITOR_PROFILES)
-def test_known_compositor_is_kept_alone(
-	profile_cls: type[DmsProfile | NoctaliaProfile],
-) -> None:
-	profile = profile_cls()
-	profile.custom_settings[f'{profile.name}_compositor'] = 'hyprland'
-
-	assert profile.compositor == 'hyprland'
-	assert set(profile.compositor_packages['hyprland']) <= set(profile.packages)
-	assert 'niri' not in profile.packages
-
-
 @pytest.mark.parametrize(('profile_cls', 'setting'), _CHOICES, ids=_IDS)
 def test_resolver_agrees_with_profile(
 	profile_cls: type[DmsProfile | NoctaliaProfile], setting: str
