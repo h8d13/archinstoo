@@ -5,6 +5,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from archinstoo.lib.disk.device_handler import DeviceHandler
 
 
@@ -36,31 +38,21 @@ def _fake_sysfs(tmp_path: Path) -> Path:
 	return sysfs
 
 
-def test_only_target_mappers_selected(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+	('disk', 'mappers'),
+	[
+		('vda', ['vg-lv', 'target-luks']),
+		# the host's root LUKS is only in scope when its own disk is the target
+		('sdb', ['cryptroot']),
+		('sda', ['sda-whole']),
+		('sdc', []),
+	],
+)
+def test_only_target_mappers_selected(
+	tmp_path: Path, disk: str, mappers: list[str]
+) -> None:
 	sysfs = _fake_sysfs(tmp_path)
-	assert DeviceHandler.dm_names_on_device(Path('/dev/vda'), sysfs) == [
-		'vg-lv',
-		'target-luks',
-	]
-
-
-def test_host_mapper_stays_when_target_is_other_disk(tmp_path: Path) -> None:
-	sysfs = _fake_sysfs(tmp_path)
-	assert DeviceHandler.dm_names_on_device(Path('/dev/sdb'), sysfs) == [
-		'cryptroot'
-	]
-
-
-def test_whole_disk_mapper_matches(tmp_path: Path) -> None:
-	sysfs = _fake_sysfs(tmp_path)
-	assert DeviceHandler.dm_names_on_device(Path('/dev/sda'), sysfs) == [
-		'sda-whole'
-	]
-
-
-def test_disk_without_mappers_selects_nothing(tmp_path: Path) -> None:
-	sysfs = _fake_sysfs(tmp_path)
-	assert DeviceHandler.dm_names_on_device(Path('/dev/sdc'), sysfs) == []
+	assert DeviceHandler.dm_names_on_device(Path('/dev') / disk, sysfs) == mappers
 
 
 # pvs as lvm prints it: VG on a target partition, VG on the target's LUKS
@@ -75,18 +67,13 @@ _PVS = """\
 """
 
 
-def test_vgs_on_target_partition_and_mapper(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+	('disk', 'vgs'),
+	[('vda', ['tvg', 'cryptvg']), ('sdb', ['hostvg']), ('sdc', [])],
+)
+def test_only_target_vgs_selected(tmp_path: Path, disk: str, vgs: list[str]) -> None:
 	sysfs = _fake_sysfs(tmp_path)
-	assert DeviceHandler.vgs_on_device(_PVS, Path('/dev/vda'), sysfs) == [
-		'tvg',
-		'cryptvg',
-	]
-
-
-def test_vgs_leave_host_alone(tmp_path: Path) -> None:
-	sysfs = _fake_sysfs(tmp_path)
-	assert DeviceHandler.vgs_on_device(_PVS, Path('/dev/sdb'), sysfs) == ['hostvg']
-	assert DeviceHandler.vgs_on_device(_PVS, Path('/dev/sdc'), sysfs) == []
+	assert DeviceHandler.vgs_on_device(_PVS, Path('/dev') / disk, sysfs) == vgs
 
 
 def test_foreign_vgs_are_off_target(tmp_path: Path) -> None:
