@@ -4,7 +4,7 @@ import argparse
 #   archinstoo --script mirror -h
 #   archinstoo --script mirror -l
 #   archinstoo --script mirror France
-from archinstoo.lib.pm.mirrors import MirrorListHandler
+from archinstoo.lib.pm.mirrorlist import MirrorListHandler
 from archinstoo.lib.pm.speedtest import mirror_speed
 
 

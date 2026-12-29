@@ -25,8 +25,9 @@ from archinstoo.lib.models.device import (
 )
 from archinstoo.lib.models.kernel import DEFAULT_KERNEL
 from archinstoo.lib.output import copy_artifacts, debug, error, info, warn
-from archinstoo.lib.pm import Pacman, mirrors
+from archinstoo.lib.pm import Pacman
 from archinstoo.lib.pm.base import strap_base
+from archinstoo.lib.pm.mirrorlist import set_mirrors
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -171,7 +172,7 @@ class Installer:
 	def set_mirrors(
 		self, pacman_configuration: PacmanConfiguration, on_target: bool = False
 	) -> None:
-		mirrors.set_mirrors(self, pacman_configuration, on_target)
+		set_mirrors(self.target, pacman_configuration, on_target)
 
 	def genfstab(self) -> None:
 		write_fstab(self.target, self._fstab_entries)
