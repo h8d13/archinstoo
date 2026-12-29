@@ -10,6 +10,9 @@ from archinstoo.lib.localization.catalog import get_kb_layout
 from archinstoo.lib.localization.locale_menu import LocaleMenu
 from archinstoo.lib.menu.abstract_menu import AbstractSubMenu
 from archinstoo.lib.models.localization import LocaleConfiguration
+from archinstoo.lib.models.network import NetworkConfiguration, NicType
+from archinstoo.lib.network.network_menu import select_network
+from archinstoo.lib.output import FormattedOutput
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
 
 
@@ -45,6 +48,12 @@ class GeneralMenu(AbstractSubMenu[ArchConfig]):
 				key='hostname',
 			),
 			MenuItem(
+				text='Network config',
+				action=select_network,
+				preview_action=self._prev_network_config,
+				key='network_config',
+			),
+			MenuItem(
 				text='Timezone',
 				# not mandatory here, that would refuse Back until it is
 				# set: GlobalMenu asks for it before the install
@@ -72,6 +81,23 @@ class GeneralMenu(AbstractSubMenu[ArchConfig]):
 	def _prev_hostname(self, item: MenuItem) -> str | None:
 		if item.value is not None:
 			return f'Hostname: {item.value}'
+		return None
+
+	def _prev_network_config(self, item: MenuItem) -> str | None:
+		if item.value:
+			network_config: NetworkConfiguration = item.value
+			if network_config.type == NicType.MANUAL:
+				output = FormattedOutput.as_table(network_config.nics)
+			else:
+				output = (
+					'Network '
+					f'configuration:\n{network_config.type.display_msg()}'
+				)
+
+			if network_config.dns:
+				output += f'\nDNS: {network_config.dns.display_msg()}'
+
+			return output
 		return None
 
 	def _prev_tz(self, item: MenuItem) -> str | None:

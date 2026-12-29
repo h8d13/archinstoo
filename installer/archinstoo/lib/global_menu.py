@@ -29,8 +29,6 @@ from .hardware import SysInfo
 from .menu.abstract_menu import CONFIG_KEY, AbstractMenu
 from .menu.driver_select import select_driver, select_gfx_packages
 from .models.bootloader import Bootloader, BootloaderConfiguration
-from .models.network import NetworkConfiguration, NicType
-from .network.network_menu import select_network
 from .output import FormattedOutput
 from .pm.config import PacmanConfig
 from .pm.mirrors import PMenu
@@ -181,13 +179,6 @@ class GlobalMenu(AbstractMenu[None]):
 				value=[],
 				preview_action=self._prev_applications,
 				key='app_config',
-			),
-			MenuItem(
-				text='Network config',
-				action=select_network,
-				value={},
-				preview_action=self._prev_network_config,
-				key='network_config',
 			),
 			MenuItem(
 				text='Additional packages',
@@ -381,23 +372,6 @@ class GlobalMenu(AbstractMenu[None]):
 		self, preset: AuthenticationConfiguration | None
 	) -> AuthenticationConfiguration | None:
 		return AuthenticationMenu(preset).run()
-
-	def _prev_network_config(self, item: MenuItem) -> str | None:
-		if item.value:
-			network_config: NetworkConfiguration = item.value
-			if network_config.type == NicType.MANUAL:
-				output = FormattedOutput.as_table(network_config.nics)
-			else:
-				output = (
-					'Network '
-					f'configuration:\n{network_config.type.display_msg()}'
-				)
-
-			if network_config.dns:
-				output += f'\nDNS: {network_config.dns.display_msg()}'
-
-			return output
-		return None
 
 	def _prev_additional_pkgs(self, item: MenuItem) -> str | None:
 		if item.value:
