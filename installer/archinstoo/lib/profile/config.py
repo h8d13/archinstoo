@@ -20,5 +20,13 @@ class ProfileConfiguration:
 			servers.update(profile.display_servers())
 		return servers
 
+	def per_user_profiles(self) -> list[Profile]:
+		return [
+			sub
+			for profile in self.profiles
+			for sub in profile.current_selection
+			if sub.per_user
+		]
+
 	def is_greeter_supported(self) -> bool:
 		return any(p.is_greeter_supported() for p in self.profiles)

@@ -7,6 +7,7 @@ from archinstoo.lib.models.profile import (
 	SeatAccess,
 	SelectResult,
 )
+from archinstoo.lib.models.users import users_suffix
 from archinstoo.lib.output import debug
 
 if TYPE_CHECKING:
@@ -53,6 +54,32 @@ class Profile:
 		return self.seat_access == SeatAccess.seatd
 
 	@property
+	def users(self) -> list[str] | None:
+		# usernames it is set up for, None is every one
+		users = self.custom_settings.get('users')
+		return [users] if isinstance(users, str) else users
+
+	@property
+	def per_user(self) -> bool:
+		# desktops count without a provision() of their own: the desktop
+		# profile creates the xdg dirs of whoever has one
+		return not self.is_top_level_profile() and (
+			self.is_desktop_type_profile()
+			or type(self).provision is not Profile.provision
+		)
+
+	def users_of(self, users: list[User]) -> list[User]:
+		# a container (desktop, server) is for the users of any pick in it
+		if self.current_selection:
+			picked = [s.users_of(users) for s in self.current_selection]
+			return [u for u in users if any(u in p for p in picked)]
+		return [
+			u
+			for u in users
+			if self.users is None or u.username in self.users
+		]
+
+	@property
 	def packages(self) -> list[str]:
 		return self._packages
 
@@ -94,6 +121,11 @@ class Profile:
 		if self.current_selection:
 			return [s.name for s in self.current_selection]
 		return []
+
+	def selection_text(self) -> str:
+		return ', '.join(
+			s.name + users_suffix(s.users) for s in self.current_selection
+		)
 
 	def reset(self) -> None:
 		self.current_selection = []

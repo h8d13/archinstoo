@@ -70,7 +70,7 @@ class ServerProfile(Profile):
 	@override
 	def provision(self, install_session: Installer, users: list[User]) -> None:
 		for profile in self.current_selection:
-			profile.provision(install_session, users)
+			profile.provision(install_session, profile.users_of(users))
 
 	@override
 	def install(self, install_session: Installer) -> None:

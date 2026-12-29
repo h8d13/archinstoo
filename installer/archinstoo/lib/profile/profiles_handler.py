@@ -328,7 +328,7 @@ class ProfileHandler:
 	) -> None:
 		for profile in profile_config.profiles:
 			profile.post_install(install_session)
-			profile.provision(install_session, users)
+			profile.provision(install_session, profile.users_of(users))
 
 	def _load_profile_class(self, module: ModuleType) -> list[Profile]:
 		# Load all default_profiles defined in a module

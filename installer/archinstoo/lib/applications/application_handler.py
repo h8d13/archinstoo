@@ -21,6 +21,7 @@ from .cat.thunderbolt import ThunderboltApp
 if TYPE_CHECKING:
 	from archinstoo.lib.installer import Installer
 	from archinstoo.lib.models.applications import ApplicationConfiguration
+	from archinstoo.lib.models.users import User
 
 
 @dataclass(frozen=True)
@@ -68,9 +69,9 @@ def install_applications(
 		if config is None:
 			continue
 
-		# one field per category (models/applications._Category): a flag, a
+		# what a category holds (models/applications._Category): a flag, a
 		# choice or a list of them. off and empty install nothing
-		(value,) = vars(config).values()
+		value = config.value
 		if not value:
 			continue
 
@@ -78,3 +79,19 @@ def install_applications(
 			cat.app().install(install_session)
 		else:
 			cat.app().install(install_session, config)
+
+
+def provision_applications(
+	install_session: Installer,
+	app_config: ApplicationConfiguration,
+	users: list[User],
+) -> None:
+	audio = app_config.audio_config
+	if audio is None or audio.users is None:
+		return
+
+	picked = [u.username for u in users if u.username in audio.users]
+	# everyone has it: the package defaults do, and they also cover the
+	# accounts created later
+	if len(picked) < len(users):
+		AudioApp().provision(install_session, audio, picked)

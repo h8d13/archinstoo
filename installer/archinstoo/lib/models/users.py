@@ -7,6 +7,11 @@ from typing import NotRequired, Self, TypedDict, override
 STASH_PACKAGES = ['git']
 
 
+def users_suffix(users: list[str] | None) -> str:
+	# who a pick is for, None is every one and goes unsaid
+	return '' if users is None else f' ({", ".join(users) or "nobody"})'
+
+
 class Shell(StrEnum):
 	BASH = auto()
 	ZSH = auto()

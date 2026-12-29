@@ -1,6 +1,7 @@
 from typing import override
 
 from archinstoo.lib.menu.abstract_menu import CONFIG_KEY, AbstractSubMenu
+from archinstoo.lib.menu.user_select import select_users_for
 from archinstoo.lib.models.profile import GreeterType, ProfileType
 from archinstoo.lib.profile.base import Profile
 from archinstoo.lib.profile.config import ProfileConfiguration
@@ -16,7 +17,10 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 	def __init__(
 		self,
 		preset: ProfileConfiguration | None = None,
+		users: list[str] | None = None,
 	) -> None:
+		self._users = users or []
+
 		if preset:
 			self._profile_config = preset
 		else:
@@ -39,6 +43,15 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 				value=self._profile_config.profiles,
 				preview_action=self._preview_profiles,
 				key='profiles',
+			),
+			MenuItem(
+				text='Users',
+				action=self._select_users,
+				value=None,
+				preview_action=self._prev_users,
+				enabled=self._asks_users(self._profile_config.profiles),
+				dependencies=['profiles'],
+				key=f'{CONFIG_KEY}_users',
 			),
 			MenuItem(
 				text='Customize packages',
@@ -77,9 +90,19 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 		return self._profile_config
 
 	def _select_profiles(self, preset: list[Profile]) -> list[Profile]:
+		before = {
+			p.name: p.users
+			for p in ProfileConfiguration(preset or []).per_user_profiles()
+		}
 		profiles = select_profiles(preset)
 		# a skip hands back the preset: re-seeding would drop a picked greeter
 		changed = profiles != preset
+
+		if changed:
+			self._ask_users(profiles, before)
+		self._item_group.find_by_key(
+			f'{CONFIG_KEY}_users'
+		).enabled = self._asks_users(profiles)
 
 		if profiles:
 			# Check if any profile supports greeter
@@ -113,19 +136,44 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 
 		return profiles
 
+	def _profiles(self) -> list[Profile]:
+		profiles: list[Profile] | None = self._item_group.find_by_key(
+			'profiles'
+		).value
+		return profiles or []
+
+	def _asks_users(self, profiles: list[Profile]) -> bool:
+		return len(self._users) > 1 and bool(
+			ProfileConfiguration(profiles).per_user_profiles()
+		)
+
+	def _ask_users(
+		self, profiles: list[Profile], before: dict[str, list[str] | None]
+	) -> None:
+		# a profile picked again is a new object: before holds its answer
+		for p in ProfileConfiguration(profiles).per_user_profiles():
+			users = select_users_for(
+				p.name, self._users, before.get(p.name, p.users)
+			)
+			if users is not None:
+				p.custom_settings['users'] = users
+
+	def _select_users(self, _preset: None = None) -> None:
+		self._ask_users(self._profiles(), {})
+
+	def _prev_users(self, _item: MenuItem) -> str | None:
+		return '\n'.join(p.selection_text() for p in self._profiles())
+
 	def select_greeter(
 		self, preset: GreeterType | None = None
 	) -> GreeterType | None:
-		profiles: list[Profile] = (
-			self._item_group.find_by_key('profiles').value or []
+		profile = next(
+			(p for p in self._profiles() if p.is_greeter_supported()), None
 		)
-		profile = next((p for p in profiles if p.is_greeter_supported()), None)
 		return select_greeter(profile=profile, preset=preset)
 
 	def _customize_packages(self, _preset: None = None) -> None:
-		profiles: list[Profile] = (
-			self._item_group.find_by_key('profiles').value or []
-		)
+		profiles = self._profiles()
 		targets = [
 			p
 			for pr in profiles
@@ -151,9 +199,7 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 			] or None
 
 	def _prev_customize_packages(self, _item: MenuItem) -> str | None:
-		profiles: list[Profile] = (
-			self._item_group.find_by_key('profiles').value or []
-		)
+		profiles = self._profiles()
 		excluded = sorted(
 			{
 				pkg
@@ -184,14 +230,8 @@ class ProfileMenu(AbstractSubMenu[ProfileConfiguration]):
 			text += ', '.join([p.name for p in profiles]) + '\n'
 
 			for profile in profiles:
-				if sub_profiles := profile.current_selection:
-					text += f'  {profile.name}: '
-					text += (
-						', '.join(
-							[p.name for p in sub_profiles]
-						)
-						+ '\n'
-					)
+				if picks := profile.selection_text():
+					text += f'  {profile.name}: {picks}\n'
 
 			# Collect all packages
 			all_packages: set[str] = set()

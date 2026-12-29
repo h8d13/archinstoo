@@ -142,7 +142,7 @@ _APP_TABLES: dict[str, Callable[[], Value]] = {
 
 def _app_sections() -> list[Section]:
 	# one section per CATEGORIES row, in install order. the pick is the row's
-	# key plus the one field its serialization holds
+	# key plus the first field its serialization holds
 	site = 'install_applications'
 	configs = get_type_hints(ApplicationSerialization)
 	sections = []
@@ -159,7 +159,7 @@ def _app_sections() -> list[Section]:
 					site=site,
 				)
 			)
-		(field,) = get_type_hints(configs[cat.key])
+		field, *_ = get_type_hints(configs[cat.key])
 		value = _APP_TABLES.get(cat.key, lambda cat=cat: cat.app().packages)
 		sections.append(Section(cat.name, value, site, (cat.key, field)))
 	return sections

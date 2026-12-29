@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.models.applications import Audio, AudioConfiguration
+from archinstoo.lib.models.service import UserService
 from archinstoo.lib.output import debug
 
 if TYPE_CHECKING:
@@ -9,8 +10,6 @@ if TYPE_CHECKING:
 
 
 class AudioApp:
-	# both servers enable their user units globally on install and conflict
-	# with each other: nothing to do per user
 	@property
 	def pulseaudio_packages(self) -> list[str]:
 		return [
@@ -40,6 +39,25 @@ class AudioApp:
 	@property
 	def alsa_packages(self) -> list[str]:
 		return ['alsa-firmware']
+
+	def provision(
+		self,
+		install_session: Installer,
+		audio_config: AudioConfiguration,
+		users: list[str],
+	) -> None:
+		# the package scriptlets enable the sockets for every user: take that
+		# back, then enable them for these ones
+		sockets = [f'{audio_config.audio.value}.socket']
+		if audio_config.audio is Audio.PIPEWIRE:
+			sockets.append('pipewire-pulse.socket')
+
+		install_session.arch_chroot(
+			['systemctl', '--global', 'disable', *sockets]
+		)
+		install_session.enable_services_from_config(
+			[UserService(unit, user) for user in users for unit in sockets]
+		)
 
 	def install(
 		self,

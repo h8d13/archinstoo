@@ -2,7 +2,10 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
-from archinstoo.lib.applications.application_handler import install_applications
+from archinstoo.lib.applications.application_handler import (
+	install_applications,
+	provision_applications,
+)
 from archinstoo.lib.args import ArchConfig, get_arch_config_handler
 from archinstoo.lib.authentication.shell import install_shells
 from archinstoo.lib.bootloader.validation import validate_bootloader
@@ -138,6 +141,12 @@ def perform_installation(
 		# AppArmor LSM) are included
 		if app_config := config.app_config:
 			install_applications(installation, app_config)
+			if config.auth_config:
+				provision_applications(
+					installation,
+					app_config,
+					config.auth_config.users,
+				)
 
 		boot_config = config.bootloader_config
 		# before the bootloader: grub-mkconfig runs once and needs

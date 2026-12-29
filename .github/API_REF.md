@@ -133,7 +133,9 @@ set `ProfileType` (`ServerType` / `DesktopEnv` / `WindowMgr`). Contract
   `install_session.add_to_group`). Runs right after `post_install` in
   guided/packages. Guided uses the configured users; packages uses the
   sudo/doas invoking user (`Host.invoking_username()` in utils/host.py:
-  it targets the running system).
+  it targets the running system). Only the users the profile is for are
+  passed: a pick with a `provision` asks for them in the Profiles menu,
+  saved in `custom_settings['users']` (unset is all).
 - `do_on_select()`: menu-time hook run when the profile is picked.
 - `default_greeter_type` / `display_servers()`: graphical metadata (greeter
   default, Xorg/Wayland advertised).

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Protocol, override
 
 from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.menu.abstract_menu import AbstractSubMenu
+from archinstoo.lib.menu.user_select import select_users_for
 from archinstoo.lib.models.applications import (
 	EXPERIMENTAL_CPU_SCHEDULERS,
 	ApplicationConfiguration,
@@ -30,6 +31,7 @@ from archinstoo.lib.models.applications import (
 	TerminalConfiguration,
 	ThunderboltConfiguration,
 )
+from archinstoo.lib.models.users import users_suffix
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
 from archinstoo.lib.tui.prompts import prompt_choice, prompt_choices, prompt_yes_no
 
@@ -42,8 +44,10 @@ class ApplicationMenu(AbstractSubMenu[ApplicationConfiguration]):
 		self,
 		preset: ApplicationConfiguration | None = None,
 		advanced: bool = False,
+		users: list[str] | None = None,
 	) -> None:
 		self._advanced = advanced
+		self._users = users or []
 
 		if preset:
 			self._app_config = preset
@@ -98,7 +102,7 @@ class ApplicationMenu(AbstractSubMenu[ApplicationConfiguration]):
 			),
 			MenuItem(
 				text='Audio',
-				action=select_audio,
+				action=lambda preset: select_audio(preset, self._users),
 				preview_action=self._prev,
 				key='audio_config',
 			),
@@ -190,17 +194,19 @@ class ApplicationMenu(AbstractSubMenu[ApplicationConfiguration]):
 		return items
 
 	def _prev(self, item: MenuItem) -> str | None:
-		# every category holds one field (models/applications._Category): a
-		# flag, a choice or a list of them, shown under the item's own label
+		# every category holds a flag, a choice or a list of them
+		# (models/applications._Category), shown under the item's own label
 		if item.value is None:
 			return None
 
-		(value,) = vars(item.value).values()
+		value = item.value.value
 		if isinstance(value, bool):
 			return _enabled_text(item.text, value)
 		if isinstance(value, list):
 			return f'{item.text}: {", ".join(v.value for v in value)}'
-		return f'{item.text}: {value.value}'
+		# only audio has users
+		users = getattr(item.value, 'users', None)
+		return f'{item.text}: {value.value}{users_suffix(users)}'
 
 
 def select_power_management(
@@ -268,12 +274,22 @@ _THUNDERBOLT_PROMPT = textwrap.dedent("""\
 """)
 
 
-def select_audio(preset: AudioConfiguration | None = None) -> AudioConfiguration | None:
+def select_audio(
+	preset: AudioConfiguration | None = None,
+	users: list[str] | None = None,
+) -> AudioConfiguration | None:
 	items = [MenuItem(a.value, value=a) for a in Audio]
 	items.append(MenuItem(text='None', value=None))
 
 	choice = prompt_choice(items, preset.audio if preset else None, frame='Audio')
-	return AudioConfiguration(choice) if choice else None
+	if not choice:
+		return None
+	return AudioConfiguration(
+		choice,
+		select_users_for(
+			'audio', users or [], preset.users if preset else None
+		),
+	)
 
 
 def select_firewall(

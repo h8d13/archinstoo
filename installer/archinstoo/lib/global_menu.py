@@ -211,15 +211,19 @@ class GlobalMenu(AbstractMenu[None]):
 			),
 		]
 
-	def _has_elevated_users(self) -> bool:
-		auth_config: AuthenticationConfiguration | None = (
+	def _auth_config(self) -> AuthenticationConfiguration | None:
+		# off the menu: the config is synced once the menu is left
+		config: AuthenticationConfiguration | None = (
 			self._item_group.find_by_key('auth_config').value
 		)
+		return config
+
+	def _has_elevated_users(self) -> bool:
+		auth_config = self._auth_config()
 		return auth_config.has_elevated_users if auth_config else False
 
 	def _missing_configs(self) -> list[str]:
-		item: MenuItem = self._item_group.find_by_key('auth_config')
-		auth_config: AuthenticationConfiguration | None = item.value
+		auth_config = self._auth_config()
 		profile_config: ProfileConfiguration | None = (
 			self._item_group.find_by_key('profile_config').value
 		)
@@ -359,7 +363,13 @@ class GlobalMenu(AbstractMenu[None]):
 	def _select_applications(
 		self, preset: ApplicationConfiguration | None
 	) -> ApplicationConfiguration | None:
-		return ApplicationMenu(preset, advanced=self._advanced).run()
+		return ApplicationMenu(
+			preset, advanced=self._advanced, users=self._usernames()
+		).run()
+
+	def _usernames(self) -> list[str]:
+		auth_config = self._auth_config()
+		return [u.username for u in auth_config.users] if auth_config else []
 
 	def _select_authentication(
 		self, preset: AuthenticationConfiguration | None
@@ -527,12 +537,8 @@ class GlobalMenu(AbstractMenu[None]):
 
 			# Show sub-selections for each profile
 			for profile in profile_config.profiles:
-				if sub_names := profile.current_selection_names():
-					output += (
-						f'  {profile.name}: '
-						+ ', '.join(sub_names)
-						+ '\n'
-					)
+				if picks := profile.selection_text():
+					output += f'  {profile.name}: {picks}\n'
 
 			if profile_config.greeter:
 				output += f'Greeter: {profile_config.greeter.value}\n'
@@ -568,7 +574,7 @@ class GlobalMenu(AbstractMenu[None]):
 	def _select_profile(
 		self, current_profile: ProfileConfiguration | None
 	) -> ProfileConfiguration | None:
-		return ProfileMenu(preset=current_profile).run()
+		return ProfileMenu(current_profile, self._usernames()).run()
 
 	def _select_gfx_driver(
 		self, preset: GfxDriver | None = None

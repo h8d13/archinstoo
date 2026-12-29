@@ -8,6 +8,7 @@ from typing import (
 	TypedDict,
 	get_args,
 	get_origin,
+	override,
 )
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ class Audio(StrEnum):
 
 class AudioConfigSerialization(TypedDict):
 	audio: str
+	users: NotRequired[list[str]]
 
 
 class PrintServiceConfigSerialization(TypedDict):
@@ -196,17 +198,21 @@ class ApplicationSerialization(TypedDict):
 
 @dataclass
 class _Category:
-	# one dataclass field: an enum, a bool, or a list of enums. json() and
-	# parse_arg() read it off the field, so a category is its declaration
+	# the first dataclass field: an enum, a bool, or a list of enums. json()
+	# and parse_arg() read it off the field, so a category is its declaration
+	@property
+	def value(self) -> Any:  # noqa: ANN401 - whatever the category declares
+		return getattr(self, fields(self)[0].name)
+
 	def json(self) -> dict[str, Any]:
-		((name, value),) = vars(self).items()
+		name, value = fields(self)[0].name, self.value
 		if isinstance(value, list):
 			return {name: [v.value for v in value]}
 		return {name: value.value if isinstance(value, Enum) else value}
 
 	@classmethod
 	def parse_arg(cls, arg: Mapping[str, Any]) -> Self:
-		(spec,) = fields(cls)
+		spec = fields(cls)[0]
 		raw = arg[spec.name]
 		if get_origin(spec.type) is list:
 			(member,) = get_args(spec.type)
@@ -219,6 +225,20 @@ class _Category:
 @dataclass
 class AudioConfiguration(_Category):
 	audio: Audio
+	# usernames it is enabled for, None is every one
+	users: list[str] | None = None
+
+	@override
+	def json(self) -> dict[str, Any]:
+		data = super().json()
+		return data if self.users is None else data | {'users': self.users}
+
+	@classmethod
+	@override
+	def parse_arg(cls, arg: Mapping[str, Any]) -> Self:
+		config = super().parse_arg(arg)
+		config.users = arg.get('users')
+		return config
 
 
 @dataclass
