@@ -1,5 +1,6 @@
+import contextlib
 from functools import partial
-from typing import override
+from typing import assert_never, override
 
 from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.menu.abstract_menu import AbstractSubMenu
@@ -15,9 +16,9 @@ from archinstoo.lib.models.mirrors import (
 )
 from archinstoo.lib.models.packages import Repository
 from archinstoo.lib.output import FormattedOutput
-from archinstoo.lib.pm.config import PacmanConfig, set_parallel_downloads
+from archinstoo.lib.pm.config import PacmanConfig
 from archinstoo.lib.pm.mirrorlist import MirrorListHandler
-from archinstoo.lib.tui.curses_menu import SelectMenu, Tui
+from archinstoo.lib.tui.curses_menu import EditMenu, SelectMenu, Tui
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
 from archinstoo.lib.tui.prompts import prompt_choice, prompt_text, prompt_yes_no
 from archinstoo.lib.tui.result import ResultType
@@ -414,3 +415,38 @@ def select_pacman_options(preset: list[str]) -> list[str]:
 			return []
 		case ResultType.Selection:
 			return result.get_values()
+
+
+def set_parallel_downloads(preset: int | None = None) -> int | None:
+	max_recommended = 10
+
+	header = f'Enter the number of parallel downloads (1-{max_recommended})'
+
+	def validator(s: str | None) -> str | None:
+		if s is not None:
+			with contextlib.suppress(Exception):
+				value = int(s)
+				if 1 <= value <= max_recommended:
+					return None
+
+		return f'Value must be between 1 and {max_recommended}'
+
+	result = EditMenu(
+		'Number downloads',
+		header=header,
+		allow_skip=True,
+		allow_reset=True,
+		validator=validator,
+		default_text=str(preset) if preset is not None else None,
+	).input()
+
+	match result.type_:
+		case ResultType.Skip:
+			return preset
+		case ResultType.Reset:
+			return 5
+		case ResultType.Selection:
+			# written by PacmanConfig.apply
+			return int(result.text())
+		case _:
+			assert_never(result.type_)
