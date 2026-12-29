@@ -3,6 +3,8 @@
 # A hand-written config leaving room in the VG keeps its sizes as asked:
 # Size.__sub__ is abs(), so a 40 GiB root in a 61 GiB VG used to lose 21 GiB
 
+import pytest
+
 from archinstoo.lib.disk.filesystem import lvm_overcommit_offset
 from archinstoo.lib.models.device import SectorSize, Size, Unit
 
@@ -16,16 +18,8 @@ def test_overcommit_trimmed_to_extent() -> None:
 	assert lvm_overcommit_offset(desired, avail) == Size(4, Unit.MiB, SECTOR)
 
 
-def test_room_in_vg_keeps_sizes() -> None:
-	assert (
-		lvm_overcommit_offset(
-			Size(40, Unit.GiB, SECTOR), Size(61, Unit.GiB, SECTOR)
-		)
-		is None
-	)
+@pytest.mark.parametrize('desired', [40, 61], ids=['room left', 'exact fit'])
+def test_layout_that_fits_keeps_sizes(desired: int) -> None:
+	avail = Size(61, Unit.GiB, SECTOR)
 
-
-def test_exact_fit_keeps_sizes() -> None:
-	size = Size(61, Unit.GiB, SECTOR)
-
-	assert lvm_overcommit_offset(size, size) is None
+	assert lvm_overcommit_offset(Size(desired, Unit.GiB, SECTOR), avail) is None

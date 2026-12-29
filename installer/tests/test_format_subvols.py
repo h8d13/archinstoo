@@ -60,38 +60,28 @@ def _names(part: PartitionModification) -> list[str]:
 	return [str(s.name) for s in part.btrfs_subvols]
 
 
-def test_mark_format_drops_scanned_subvols() -> None:
-	menu, part = _setup()
-
-	menu._prompt_formatting(part)
-
-	assert part.status == ModificationStatus.MODIFY
-	assert part.btrfs_subvols == []
-
-
-def test_unmark_format_restores_scan() -> None:
+def test_mark_format_drops_subvols_and_unmark_restores_them() -> None:
 	menu, part = _setup()
 	scanned = _names(part)
 
 	menu._prompt_formatting(part)
+
+	assert part.is_modify()
+	assert part.btrfs_subvols == []
+
 	menu._prompt_formatting(part)
 
 	assert part.status == ModificationStatus.EXIST
 	assert _names(part) == scanned
 
 
-def test_assign_mountpoint_drops_subvols() -> None:
+def test_mountpoint_and_subvols_drop_each_other() -> None:
 	menu, part = _setup()
 
 	menu._assign_mountpoint(part, Path('/'), [])
 
-	assert part.mountpoint == Path('/')
+	assert part.is_root()
 	assert part.btrfs_subvols == []
-
-
-def test_subvols_drop_partition_mountpoint() -> None:
-	menu, part = _setup()
-	menu._assign_mountpoint(part, Path('/'), [])
 
 	menu._set_subvols(part, [SubvolumeModification(Path('@'), Path('/'))])
 

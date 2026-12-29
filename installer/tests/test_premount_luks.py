@@ -5,6 +5,8 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from archinstoo.lib.disk.device_handler import DeviceHandler, luks_child_mount
 from archinstoo.lib.models.device import (
 	BDevice,
@@ -59,13 +61,13 @@ def test_luks_child_mount_follows_crypt_child() -> None:
 	assert child.fstype == 'ext4'
 
 
-def test_luks_child_mount_ignores_other_base() -> None:
-	assert luks_child_mount(LsblkInfo.from_dict(LUKS_OPEN), Path('/other')) is None
-
-
-def test_luks_child_mount_closed_container() -> None:
-	closed = {**LUKS_OPEN, 'children': []}
-	assert luks_child_mount(LsblkInfo.from_dict(closed), Path('/mnt')) is None
+@pytest.mark.parametrize(
+	('lsblk', 'base'),
+	[(LUKS_OPEN, '/other'), ({**LUKS_OPEN, 'children': []}, '/mnt')],
+	ids=['other base', 'closed container'],
+)
+def test_luks_child_mount_finds_none(lsblk: dict[str, object], base: str) -> None:
+	assert luks_child_mount(LsblkInfo.from_dict(lsblk), Path(base)) is None
 
 
 def _part(mapper: str | None) -> PartitionModification:

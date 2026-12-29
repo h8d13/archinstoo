@@ -34,15 +34,9 @@ HOST_DISK = _node(
 DATA_DISK = _node('vdb', [], [_node('vdb1', ['/mnt/data', '/srv'])])
 
 
-def test_host_mounts_walks_mapper_children() -> None:
-	assert dh.host_mounts(LsblkInfo.from_dict(HOST_DISK)) == [
-		Path('/boot'),
-		Path('/'),
-	]
-
-
-def test_host_mounts_ignores_data_disk() -> None:
+def test_data_disk_holds_no_host_or_stacked_mounts() -> None:
 	assert dh.host_mounts(LsblkInfo.from_dict(DATA_DISK)) == []
+	assert dh.stacked_mounts(LsblkInfo.from_dict(DATA_DISK)) == []
 
 
 def test_umount_all_existing_refuses_host_disk(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -50,7 +44,8 @@ def test_umount_all_existing_refuses_host_disk(monkeypatch: pytest.MonkeyPatch) 
 		dh, 'get_lsblk_info', lambda path: LsblkInfo.from_dict(HOST_DISK)
 	)
 	handler = dh.DeviceHandler.__new__(dh.DeviceHandler)
-	with pytest.raises(DiskError, match='running system'):
+	# / sits on the mapper, not on the partition
+	with pytest.raises(DiskError, match=r'running system \(/boot, /\)'):
 		handler.umount_all_existing(Path('/dev/vda'))
 
 
@@ -83,7 +78,3 @@ def test_stacked_mounts_lists_mapper_mounts_only() -> None:
 		Path('/dev/old-root'),
 		Path('/dev/vg-home'),
 	]
-
-
-def test_stacked_mounts_none_on_plain_partitions() -> None:
-	assert dh.stacked_mounts(LsblkInfo.from_dict(DATA_DISK)) == []
