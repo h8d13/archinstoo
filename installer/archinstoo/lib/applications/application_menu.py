@@ -62,6 +62,7 @@ class ApplicationMenu(AbstractSubMenu[ApplicationConfiguration]):
 			allow_reset=True,
 		)
 
+	@override
 	def preview_lines(self) -> list[str]:
 		# every category preview, off the config this menu was handed
 		return [

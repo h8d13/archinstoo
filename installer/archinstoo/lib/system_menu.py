@@ -30,14 +30,6 @@ class SystemMenu(AbstractSubMenu[ArchConfig]):
 
 		super().__init__(self._item_group, config=self._arch_config)
 
-	def preview_lines(self) -> list[str]:
-		return [
-			text
-			for entry in self._item_group.get_enabled_items()
-			if entry.preview_action
-			and (text := entry.preview_action(entry))
-		]
-
 	@override
 	def run(self, additional_title: str | None = None) -> ArchConfig:
 		super().run(additional_title=additional_title)

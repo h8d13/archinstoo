@@ -30,7 +30,6 @@ def show_menu(config: ArchConfig, _args: Arguments) -> None:
 		global_menu.set_enabled('disk_config', True)
 		# also enables session-only theme
 		global_menu.set_enabled('__config__', True)
-		global_menu.set_mandatory('timezone', False)
 
 		global_menu.run(additional_title='- Format mode')
 

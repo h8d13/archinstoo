@@ -24,19 +24,12 @@ from .applications.application_menu import ApplicationMenu
 from .authentication.authentication_menu import AuthenticationMenu
 from .bootloader.validation import validate_bootloader
 from .configuration import ConfigStore
+from .general_menu import GeneralMenu
 from .hardware import SysInfo
-from .interactions.general_conf import (
-	select_hostname,
-	select_ntp,
-	select_timezone,
-)
 from .kernel.selectors import select_swap, select_sysctl
-from .localization.catalog import get_kb_layout
-from .localization.locale_menu import LocaleMenu
 from .menu.abstract_menu import CONFIG_KEY, AbstractMenu
 from .menu.driver_select import select_driver, select_gfx_packages
 from .models.bootloader import Bootloader, BootloaderConfiguration
-from .models.localization import LocaleConfiguration
 from .models.network import NetworkConfiguration, NicType
 from .network.network_menu import select_network
 from .output import FormattedOutput
@@ -57,6 +50,10 @@ if TYPE_CHECKING:
 
 def _section(title: str, body: str) -> str:
 	return '\n'.join((title, '-' * len(title), body))
+
+
+def _joined(menu: GeneralMenu | SystemMenu) -> str:
+	return '\n'.join(line.rstrip('\n') for line in menu.preview_lines())
 
 
 class GlobalMenu(AbstractMenu[None]):
@@ -97,6 +94,14 @@ class GlobalMenu(AbstractMenu[None]):
 			PacmanConfig.apply_config(arch_config.pacman_config)
 
 	def _get_menu_options(self) -> list[MenuItem]:
+		# no key, as System below
+		self._general_item = MenuItem(
+			text='General',
+			value=self._arch_config,
+			action=self._select_general,
+			preview_action=self._prev_general,
+			value_validator=lambda config: bool(config.timezone),
+		)
 		return [
 			MenuItem(
 				text='Theme',
@@ -130,12 +135,7 @@ class GlobalMenu(AbstractMenu[None]):
 				preview_action=self._prev_system,
 				# no key: it spans several ArchConfig fields, not one
 			),
-			MenuItem(
-				text='Locales',
-				action=self._locale_selection,
-				preview_action=self._prev_locale,
-				key='locale_config',
-			),
+			self._general_item,
 			MenuItem(
 				text='Pacman config',
 				action=self._pacman_configuration,
@@ -184,13 +184,6 @@ class GlobalMenu(AbstractMenu[None]):
 				key='gfx_packages',
 			),
 			MenuItem(
-				text='Hostname',
-				value='archlinux',
-				action=select_hostname,
-				preview_action=self._prev_hostname,
-				key='hostname',
-			),
-			MenuItem(
 				text='Applications',
 				action=self._select_applications,
 				value=[],
@@ -203,21 +196,6 @@ class GlobalMenu(AbstractMenu[None]):
 				value={},
 				preview_action=self._prev_network_config,
 				key='network_config',
-			),
-			MenuItem(
-				text='Timezone',
-				action=select_timezone,
-				value=None,
-				preview_action=self._prev_tz,
-				mandatory=True,
-				key='timezone',
-			),
-			MenuItem(
-				text='Automatic time sync',
-				action=select_ntp,
-				value=True,
-				preview_action=self._prev_ntp,
-				key='ntp',
 			),
 			MenuItem(
 				text='Additional packages',
@@ -329,6 +307,9 @@ class GlobalMenu(AbstractMenu[None]):
 				if not check(item.key):
 					missing.add(item.text)
 
+		if self._general_item.enabled and not self._general_item.has_value():
+			missing.add('Timezone (in General)')
+
 		return list(missing)
 
 	@override
@@ -391,6 +372,12 @@ class GlobalMenu(AbstractMenu[None]):
 	def _prev_theme(self, _item: MenuItem) -> str | None:
 		return f'Theme: {Tui.mode().capitalize()} / {Tui.accent().capitalize()}'
 
+	def _select_general(self, preset: ArchConfig) -> ArchConfig:
+		return GeneralMenu(preset).run()
+
+	def _prev_general(self, item: MenuItem) -> str | None:
+		return _joined(GeneralMenu(item.value)) if item.value else None
+
 	def _select_system(self, preset: ArchConfig) -> ArchConfig:
 		return SystemMenu(preset, self._uefi, self._skip_boot).run()
 
@@ -398,8 +385,7 @@ class GlobalMenu(AbstractMenu[None]):
 		if not item.value:
 			return None
 
-		menu = SystemMenu(item.value, self._uefi, self._skip_boot)
-		return '\n'.join(line.rstrip('\n') for line in menu.preview_lines())
+		return _joined(SystemMenu(item.value, self._uefi, self._skip_boot))
 
 	def _select_applications(
 		self, preset: ApplicationConfiguration | None
@@ -410,15 +396,6 @@ class GlobalMenu(AbstractMenu[None]):
 		self, preset: AuthenticationConfiguration | None
 	) -> AuthenticationConfiguration | None:
 		return AuthenticationMenu(preset).run()
-
-	def _locale_selection(self, preset: LocaleConfiguration) -> LocaleConfiguration:
-		return LocaleMenu(preset).run()
-
-	def _prev_locale(self, item: MenuItem) -> str:
-		config: LocaleConfiguration | None = item.value
-		if config is None or config.kb_layout is None:
-			config = LocaleConfiguration.default(get_kb_layout())
-		return config.preview()
 
 	def _prev_network_config(self, item: MenuItem) -> str | None:
 		if item.value:
@@ -500,18 +477,6 @@ class GlobalMenu(AbstractMenu[None]):
 		menu = ApplicationMenu(item.value, advanced=True)
 		lines = menu.preview_lines()
 		return '\n'.join(lines) + '\n' if lines else None
-
-	def _prev_tz(self, item: MenuItem) -> str | None:
-		if item.value:
-			return f'Timezone: {item.value}'
-		return None
-
-	def _prev_ntp(self, item: MenuItem) -> str | None:
-		if item.value is not None:
-			output = 'NTP: '
-			output += 'Enabled' if item.value else 'Disabled'
-			return output
-		return None
 
 	def _edit_custom_commands(self, preset: list[str]) -> list[str]:
 		try:
@@ -623,11 +588,6 @@ class GlobalMenu(AbstractMenu[None]):
 				)
 				output += f'\nSwap file size: {size}'
 			return output
-		return None
-
-	def _prev_hostname(self, item: MenuItem) -> str | None:
-		if item.value is not None:
-			return f'Hostname: {item.value}'
 		return None
 
 	def _validate_bootloader(self) -> list[str]:
