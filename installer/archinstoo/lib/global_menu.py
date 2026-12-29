@@ -8,7 +8,6 @@ from archinstoo.lib.models.device import (
 	EncryptionType,
 )
 from archinstoo.lib.models.graphics import GfxDriver, GfxPackage
-from archinstoo.lib.models.kernel import DEFAULT_KERNEL
 from archinstoo.lib.models.profile import GreeterType, ProfileType
 from archinstoo.lib.models.swap import SwapConfiguration
 from archinstoo.lib.models.sysctl import SysctlConfiguration
@@ -17,13 +16,12 @@ from archinstoo.lib.profile.base import Profile
 from archinstoo.lib.tui.content_editor import edit_content
 from archinstoo.lib.tui.curses_menu import SelectMenu, Tui
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
-from archinstoo.lib.tui.prompts import prompt_choice, prompt_yes_no
+from archinstoo.lib.tui.prompts import prompt_choice
 from archinstoo.lib.tui.result import ResultType
 from archinstoo.lib.tui.types import Alignment
 
 from .applications.application_menu import ApplicationMenu
 from .authentication.authentication_menu import AuthenticationMenu
-from .bootloader.bootloader_menu import BootloaderMenu
 from .bootloader.validation import validate_bootloader
 from .configuration import ConfigStore
 from .hardware import SysInfo
@@ -32,14 +30,12 @@ from .interactions.general_conf import (
 	select_ntp,
 	select_timezone,
 )
-from .interactions.system_conf import select_firmware
-from .kernel.selectors import select_kernel, select_swap, select_sysctl
+from .kernel.selectors import select_swap, select_sysctl
 from .localization.catalog import get_kb_layout
 from .localization.locale_menu import LocaleMenu
 from .menu.abstract_menu import CONFIG_KEY, AbstractMenu
 from .menu.driver_select import select_driver, select_gfx_packages
 from .models.bootloader import Bootloader, BootloaderConfiguration
-from .models.firmware import FirmwareConfiguration
 from .models.localization import LocaleConfiguration
 from .models.network import NetworkConfiguration, NicType
 from .network.network_menu import select_network
@@ -49,6 +45,7 @@ from .pm.mirrors import PMenu
 from .pm.selectors import select_additional_packages, select_aur_packages
 from .profile.config import ProfileConfiguration
 from .profile.profile_menu import ProfileMenu
+from .system_menu import SystemMenu
 
 if TYPE_CHECKING:
 	from archinstoo.lib.models.applications import ApplicationConfiguration
@@ -75,6 +72,12 @@ class GlobalMenu(AbstractMenu[None]):
 		self._skip_auth = skip_auth
 		self._advanced = advanced
 		self._uefi = SysInfo.has_uefi()
+		if arch_config.bootloader_config is None:
+			arch_config.bootloader_config = (
+				BootloaderConfiguration.get_default(
+					self._uefi, skip_boot
+				)
+			)
 		menu_options = self._get_menu_options()
 
 		self._item_group = MenuItemGroup(
@@ -105,13 +108,11 @@ class GlobalMenu(AbstractMenu[None]):
 			),
 			MenuItem.separator(),  # critical - assumed empty and mandatory
 			MenuItem(
-				text='Bootloader',
-				value=BootloaderConfiguration.get_default(
-					self._uefi, self._skip_boot
-				),
-				action=self._select_bootloader_config,
-				preview_action=self._prev_bootloader_config,
-				key='bootloader_config',
+				text='System',
+				value=self._arch_config,
+				action=self._select_system,
+				preview_action=self._prev_system,
+				# no key: it spans several ArchConfig fields, not one
 			),
 			MenuItem(
 				text='Disk config',
@@ -154,21 +155,6 @@ class GlobalMenu(AbstractMenu[None]):
 				action=select_swap,
 				preview_action=self._prev_swap,
 				key='swap',
-			),
-			MenuItem(
-				text='Kernels',
-				value=[DEFAULT_KERNEL.value],
-				action=self._select_kernel,
-				preview_action=self._prev_kernel,
-				mandatory=False,
-				key='kernels',
-			),
-			MenuItem(
-				text='Firmware',
-				value=FirmwareConfiguration.default(SysInfo.is_vm()),
-				action=select_firmware,
-				preview_action=self._prev_firmware,
-				key='firmware',
 			),
 			MenuItem(
 				text='Profile',
@@ -405,6 +391,16 @@ class GlobalMenu(AbstractMenu[None]):
 	def _prev_theme(self, _item: MenuItem) -> str | None:
 		return f'Theme: {Tui.mode().capitalize()} / {Tui.accent().capitalize()}'
 
+	def _select_system(self, preset: ArchConfig) -> ArchConfig:
+		return SystemMenu(preset, self._uefi, self._skip_boot).run()
+
+	def _prev_system(self, item: MenuItem) -> str | None:
+		if not item.value:
+			return None
+
+		menu = SystemMenu(item.value, self._uefi, self._skip_boot)
+		return '\n'.join(line.rstrip('\n') for line in menu.preview_lines())
+
 	def _select_applications(
 		self, preset: ApplicationConfiguration | None
 	) -> ApplicationConfiguration | None:
@@ -634,54 +630,9 @@ class GlobalMenu(AbstractMenu[None]):
 			return f'Hostname: {item.value}'
 		return None
 
-	def _select_kernel(self, preset: list[str]) -> list[str]:
-		# Select kernels and then ask about kernel headers.
-		selected_kernels = select_kernel(preset)
-
-		# Ask about kernel headers
-		current_headers = self._arch_config.kernel_headers
-		header_text = 'Install kernel headers?\n\n'
-		header_text += (
-			'Useful for building out-of-tree drivers or DKMS modules,\n'
-		)
-		header_text += 'especially for non-standard kernel variants.\n'
-
-		if (headers := prompt_yes_no(header_text, current_headers)) is not None:
-			self._arch_config.kernel_headers = headers
-
-		return selected_kernels
-
-	def _prev_kernel(self, item: MenuItem) -> str | None:
-		if item.value:
-			kernel = ', '.join(item.value)
-			output = f'Kernels: {kernel}\n'
-			status = (
-				'Enabled'
-				if self._arch_config.kernel_headers
-				else 'Disabled'
-			)
-			output += f'Headers: {status}'
-			return output
-		return None
-
-	def _prev_firmware(self, item: MenuItem) -> str | None:
-		config: FirmwareConfiguration | None = item.value
-		if not config:
-			return None
-		output = f'Firmware: {config.firmware_type.value}'
-		if config.vendors:
-			output += '\n' + ', '.join(v.value for v in config.vendors)
-		return output
-
-	def _prev_bootloader_config(self, item: MenuItem) -> str | None:
-		bootloader_config: BootloaderConfiguration | None = item.value
-		if bootloader_config:
-			return bootloader_config.preview(self._uefi)
-		return None
-
 	def _validate_bootloader(self) -> list[str]:
 		return validate_bootloader(
-			self._item_group.find_by_key('bootloader_config').value,
+			self._arch_config.bootloader_config,
 			self._item_group.find_by_key('disk_config').value,
 			self._uefi,
 		)
@@ -729,9 +680,7 @@ class GlobalMenu(AbstractMenu[None]):
 		self,
 		preset: DiskLayoutConfiguration | None = None,
 	) -> DiskLayoutConfiguration | None:
-		bootloader_config: BootloaderConfiguration | None = (
-			self._item_group.find_by_key('bootloader_config').value
-		)
+		bootloader_config = self._arch_config.bootloader_config
 		uki_enabled = bool(bootloader_config and bootloader_config.uki)
 		is_grub = bool(
 			bootloader_config
@@ -748,17 +697,6 @@ class GlobalMenu(AbstractMenu[None]):
 			bootloader=bootloader,
 		).run()
 
-	def _select_bootloader_config(
-		self,
-		preset: BootloaderConfiguration | None = None,
-	) -> BootloaderConfiguration | None:
-		if preset is None:
-			preset = BootloaderConfiguration.get_default(
-				self._uefi, self._skip_boot
-			)
-
-		return BootloaderMenu(preset, self._uefi, self._skip_boot).run()
-
 	@staticmethod
 	def _default_profile() -> Profile:
 		return Profile('minimal', ProfileType.Minimal)
@@ -771,10 +709,7 @@ class GlobalMenu(AbstractMenu[None]):
 	def _select_gfx_driver(
 		self, preset: GfxDriver | None = None
 	) -> GfxDriver | None:
-		kernels: list[str] | None = self._item_group.find_by_key(
-			'kernels'
-		).value
-		driver = select_driver(preset=preset, kernels=kernels)
+		driver = select_driver(preset=preset, kernels=self._arch_config.kernels)
 
 		# custom chains straight into the package list; any other driver
 		# owns its packages and the list item goes dark
@@ -792,12 +727,9 @@ class GlobalMenu(AbstractMenu[None]):
 		driver: GfxDriver | None = item.value
 		if not driver:
 			return None
-		kernels: list[str] | None = self._item_group.find_by_key(
-			'kernels'
-		).value
 		return (
 			'Graphics driver: '
-			f'{driver.display_name()}\n{driver.packages_text(kernels)}'
+			f'{driver.display_name()}\n{driver.packages_text(self._arch_config.kernels)}'
 		)
 
 	def _prev_gfx_packages(self, item: MenuItem) -> str | None:
