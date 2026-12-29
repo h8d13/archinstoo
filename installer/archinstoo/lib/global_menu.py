@@ -47,10 +47,6 @@ if TYPE_CHECKING:
 	from .models.mirrors import PacmanConfiguration
 
 
-def _section(title: str, body: str) -> str:
-	return '\n'.join((title, '-' * len(title), body))
-
-
 def _joined(menu: GeneralMenu | SystemMenu) -> str:
 	return '\n'.join(line.rstrip('\n') for line in menu.preview_lines())
 
@@ -405,12 +401,12 @@ class GlobalMenu(AbstractMenu[None]):
 
 	def _prev_additional_pkgs(self, item: MenuItem) -> str | None:
 		if item.value:
-			return _section('Additionals', '\n'.join(sorted(item.value)))
+			return 'Additional packages:\n' + '\n'.join(sorted(item.value))
 		return None
 
 	def _prev_aur_packages(self, item: MenuItem) -> str | None:
 		if item.value:
-			return _section('AUR packages', '\n'.join(sorted(item.value)))
+			return 'AUR packages:\n' + '\n'.join(sorted(item.value))
 		return None
 
 	def _prev_authentication(self, item: MenuItem) -> str | None:
@@ -664,29 +660,26 @@ class GlobalMenu(AbstractMenu[None]):
 			return None
 
 		config: PacmanConfiguration = item.value
-
-		sections = []
+		lines = []
 		if config.mirror_regions:
-			sections.append(
-				_section('Selected mirror regions', config.region_names)
-			)
-
-		if config.custom_servers:
-			sections.append(
-				_section('Custom servers', config.custom_server_urls)
-			)
-
+			names = ', '.join(r.name for r in config.mirror_regions)
+			lines.append(f'Mirror regions: {names}')
 		if config.optional_repositories:
-			repos = ', '.join(
-				[r.value for r in config.optional_repositories]
+			repos = ', '.join(r.value for r in config.optional_repositories)
+			lines.append(f'Optional repositories: {repos}')
+		if config.pacman_options:
+			lines.append(
+				f'Misc options: {", ".join(config.pacman_options)}'
 			)
-			sections.append(_section('Optional repositories', repos))
-
+		lines.append(f'Parallel downloads: {config.parallel_downloads}')
+		if config.custom_servers:
+			urls = '\n'.join(s.url for s in config.custom_servers)
+			lines.append(f'Custom servers:\n{urls}')
 		if config.custom_repositories:
 			table = FormattedOutput.as_table(config.custom_repositories)
-			sections.append(f'Custom repositories:\n\n{table}')
+			lines.append(f'Custom repositories:\n{table}')
 
-		return '\n\n'.join(sections).strip()
+		return '\n'.join(lines)
 
 	def _handle_abort(self, _preset: None) -> None:
 		items = []
