@@ -87,6 +87,7 @@ nav:
       - Other Linux: DISTROS.md
   - Project:
       - Contributing: CONTRIBUTING.md
+      - Testing/digging: TESTING.md
       - API Reference: API_REF.md
       - Project tree: STRUCTURE.md
       - Security: SECURITY.md

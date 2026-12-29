@@ -123,7 +123,7 @@ The process would be the same with `git clone -b <branch> <url>` to test a speci
 Usually reproduced then tested on **actual/appropriate hardware.**
 
 > Any help in this regard is deeply appreciated,
-> as testing/digging takes just as long as writing code.
+> as [testing/digging](https://github.com/h8d13/archinstoo/blob/master/.github/TESTING.md) takes just as long as writing code.
 > Accurate reports/PRs will be addressed in a timely manner:
 > [PRs](https://github.com/h8d13/archinstoo/pulls),
 > [Issues](https://github.com/h8d13/archinstoo/issues)
