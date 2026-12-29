@@ -28,13 +28,13 @@ class Bootloader(Enum):
 				return 'Refind'
 
 	def packages(self, uefi: bool = True) -> list[str]:
-		# what _add_<name>_bootloader() straps. the default is the UEFI set,
-		# the upper bound an estimate wants: a BIOS install has no EFI entry to
-		# write, and refind-install writes its own
+		# what _add_<name>_bootloader() straps, by default the UEFI set: the
+		# upper bound an estimate wants
 		match self:
 			case Bootloader.Grub | Bootloader.Limine:
 				return [self.value, *([EFIBOOTMGR] if uefi else [])]
 			case Bootloader.Refind:
+				# refind-install writes its own EFI entry
 				return [self.value]
 			case _:
 				# systemd-boot ships with systemd,

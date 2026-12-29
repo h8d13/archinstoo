@@ -11,9 +11,7 @@ class GnomeProfile(WaylandProfile):
 	@property
 	@override
 	def packages(self) -> list[str]:
-		# explicit list instead of the 'gnome' group: the group pulls ~60
-		# packages (games, maps, weather, music, tour...) that a user can
-		# still install after the fact
+		# not the 'gnome' group: it pulls ~60 packages (games, maps, music...)
 		return [
 			'gnome-shell',
 			'gnome-session',

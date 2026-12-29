@@ -11,13 +11,12 @@ class QtileProfile(XorgProfile):
 	@property
 	@override
 	def packages(self) -> list[str]:
-		# ttf: bar renders as boxes without a scalable font
-		# dbus-fast: optdep qtile warns about on every start
-		# xwayland: the shipped "Qtile (Wayland)" session exits 1 without it
 		return [
 			'qtile',
+			# bar renders as boxes without a scalable font
 			'ttf-liberation',
-			'python-dbus-fast',
+			'python-dbus-fast',  # optdep qtile warns about on every start
+			# the shipped "Qtile (Wayland)" session exits 1 without it
 			'xorg-xwayland',
 			# guess_terminal() ignores $TERMINAL, alacritty heads its list
 			'alacritty',

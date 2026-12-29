@@ -19,18 +19,16 @@ class RiverProfile(WaylandProfile):
 	@property
 	@override
 	def packages(self) -> list[str]:
-		# `river` in extra is the 0.4 rewrite: compositor only, the window
-		# manager is a separate client and none is packaged. river-classic
-		# is the 0.3 line with riverctl/rivertile, the one that runs standalone
 		return [
 			'xdg-desktop-portal-wlr',
 			# no river-portals.conf, wlr is picked via its UseIn and only
 			# covers screencast/screenshot; gtk backs the FileChooser
 			'xdg-desktop-portal-gtk',
+			# 0.3 line with riverctl/rivertile, runs standalone. `river` is
+			# the 0.4 rewrite: compositor only, no window manager packaged
 			'river-classic',
 			'foot',
-			# neither river-classic nor foot pulls a font (sway does via
-			# ttf-font): without one foot exits at spawn,
+			# nothing here pulls a font: without one foot exits at spawn,
 			# the binding looks dead
 			'ttf-liberation',
 			# the shipped init binds the media keys to these three; eject is
@@ -51,11 +49,11 @@ class RiverProfile(WaylandProfile):
 			install_session.target / 'usr/share/river-classic/example/init'
 		)
 
-		# xdg-desktop-portal-wlr only starts once the systemd user session knows
-		# the compositor; river sets no XDG_CURRENT_DESKTOP (no DesktopNames)
-		# nor imports anything, river matches the UseIn of wlr.portal
 		env = (
+			# portal-wlr only starts once the user session knows the
+			# compositor
 			'dbus-update-activation-environment --systemd '
+			# river sets none; matches the UseIn of wlr.portal
 			'WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=river\n'
 		)
 

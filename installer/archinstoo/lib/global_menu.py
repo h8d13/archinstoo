@@ -551,9 +551,8 @@ class GlobalMenu(AbstractMenu[None]):
 			bootloader_config
 			and bootloader_config.bootloader == Bootloader.Grub
 		)
-		# Auto-unlock embeds a keyfile in the initramfs; only GRUB can boot
-		# from encrypted /boot, and UKI must be off otherwise the key
-		# ends up on the unencrypted ESP
+		# the keyfile is in the initramfs: only GRUB boots from encrypted /boot,
+		# a UKI leaks it to the ESP
 		allow_auto_unlock = is_grub and not uki_enabled
 		bootloader = bootloader_config.bootloader if bootloader_config else None
 		return DiskLayoutConfigurationMenu(

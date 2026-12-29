@@ -100,8 +100,7 @@ _KEYRING_ERRORS: Final = (
 
 
 def _auto_recovery(err: Exception) -> tuple[str, Callable[[], bool]] | None:
-	# pacman's output alone when the error carries it: the message leads
-	# with the argv, and a package name there ('...-signature-plugin')
+	# the message leads with the argv, where a package name ('...-signature-plugin')
 	# would read as a cause
 	log = getattr(err, 'worker_log', b'')
 	out = (log.decode(errors='ignore') if log else str(err)).lower()
@@ -154,9 +153,7 @@ class Pacman:
 	def run(
 		args: str, default_cmd: str = 'pacman', peek_output: bool = False
 	) -> SysCommand:
-		# -T and the -Q family draw no progress bar and reject the flag with
-		# 'invalid option', which under --silent turned every dependency
-		# check into a failed call
+		# -T/-Q reject the flags with 'invalid option'
 		if default_cmd == 'pacman' and not args.startswith(('-T', '-Q')):
 			args += _QUIET_FLAGS
 		if default_cmd == 'pacman':
@@ -275,12 +272,9 @@ class Pacman:
 				f'{logger.host_path} or above message for error details'
 			)
 		else:
-			# no -K: that inits an empty target keyring (RSA-4096 master key
-			# gen, then archlinux-keyring's post_install lsigns every
-			# trusted key from scratch). pacstrap already verified packages
-			# with the host keyring, so let it copy that one in (its default
-			# when -K/-G are absent).
 			cmd = (
+				# no -K: it lsigns an empty keyring from scratch, the
+				# default copies the host's, which verified the packages
 				f'pacstrap -C {conf} {self.target} '
 				f'{" ".join(packages)} {flags}'
 			)

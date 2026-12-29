@@ -98,12 +98,11 @@ def host_mounts(lsblk_info: LsblkInfo) -> list[Path]:
 
 
 def stacked_mounts(lsblk_info: LsblkInfo) -> list[Path]:
-	# mounted mappers/LVs above the disk's partitions, innermost first:
-	# umount on a partition never sees them, and a mounted LV keeps its VG
-	# from deactivating before the wipe
 	nodes: list[Path] = []
 	for child in lsblk_info.children:
-		nodes += stacked_mounts(child)
+		nodes += stacked_mounts(child)  # innermost first
+		# umount on the partition never sees these, and a mounted LV keeps its
+		# VG active
 		if child.type not in {'disk', 'part'} and child.mountpoints:
 			nodes.append(child.path)
 	return nodes
@@ -121,23 +120,18 @@ def luks_child_mount(lsblk_info: LsblkInfo, base_mountpoint: Path) -> LsblkInfo 
 
 
 def _normalize_lsblk_fstype(lsblk_info: LsblkInfo) -> str:
-	# lsblk names two filesystems differently from parted and the enum.
-	# Compare lowercased, return the original: the enum spells crypto_LUKS
-	# in lsblk's own casing, and lsblk is the only source that reports it
 	raw = lsblk_info.fstype or ''
 	fs_type = raw.lower()
 
-	# Every FAT width reports as vfat, with the width in fsver (FAT12/16/32).
-	# Missing fsver falls back to FAT32: what an ESP nearly always is, and all
-	# widths mount through the same vfat driver regardless.
 	if fs_type == 'vfat':
+		# fsver holds the width; an ESP is nearly always FAT32
 		return (lsblk_info.fsver or 'FAT32').lower()
 
 	# lsblk says swap, parted and the enum say linux-swap
 	if fs_type == 'swap':
 		return FilesystemType.LINUX_SWAP.value
 
-	return raw
+	return raw  # not lowercased: the enum spells crypto_LUKS as lsblk does
 
 
 def _dm_name(dm: Path) -> str:
@@ -175,9 +169,8 @@ class DeviceHandler:
 		devices.extend(self.get_loop_devices())
 
 		for device in devices:
-			# lsblk's tree hangs an md array under its member
-			# partitions, so an array never shows up among the top-level
-			# nodes; ask for it by path
+			# or by path: an md array hangs under its members, never at
+			# the top level
 			dev_lsblk_info = find_lsblk_info(
 				device.path, all_lsblk_info
 			) or self._lsblk_info(device.path)
@@ -186,13 +179,11 @@ class DeviceHandler:
 				debug(f'Device lsblk info not found: {device.path}')
 				continue
 
-			# nothing installs onto these: optical drives (an empty one
-			# reports RO=0), the live medium's read-only squashfs loop,
-			# whose mount sits outside the bootstrap root, and zram (RAM
-			# backed, lsblk calls it a plain disk)
 			if (
+				# an empty drive reports RO=0
 				dev_lsblk_info.type == 'rom'
-				or dev_lsblk_info.ro
+				or dev_lsblk_info.ro  # the live medium's squashfs loop
+				# a plain disk to lsblk
 				or dev_lsblk_info.name.startswith('zram')
 			):
 				continue
@@ -303,12 +294,9 @@ class DeviceHandler:
 		try:
 			return FilesystemType(fs_type)
 		except ValueError:
-			# fs we detect but do not manage (hfs+, apfs, zfs...). Log the
-			# value, not the parted repr: the repr buries the type under
-			# object addresses and the lsblk branch used to report the
-			# unrelated fileSystem=None.
 			debug(
 				f'Unsupported filesystem on {partition.path} '
+				# not parted's repr, it buries the type
 				f'({source}): {fs_type}'
 			)
 
@@ -342,10 +330,9 @@ class DeviceHandler:
 				return subvol_infos
 			mountpoint = self._TMP_BTRFS_MOUNT
 		else:
-			# when multiple subvolumes are mounted then the lsblk output may
-			# look like so we'll determine the minimum common path and
-			# assume that's the root
 			try:
+				# several subvolumes mounted: their common path is the
+				# root
 				common_path = os.path.commonpath(lsblk_info.mountpoints)
 			except ValueError:
 				return subvol_infos
@@ -360,20 +347,14 @@ class DeviceHandler:
 			debug(f'Failed to read btrfs subvolume information: {err}')
 			return subvol_infos
 
-		# It is assumed that lsblk will contain the fields as
-		# "mountpoints": ["/mnt/archinstall/log", "/mnt/archinstall/home",
-		# "/mnt/archinstall", ...] "fsroots": ["/@log", "/@home", "/@"...] we'll
-		# thereby map the fsroot, which are the mounted filesystem roots to the
-		# corresponding mountpoints
 		btrfs_subvol_info = dict(
+			# parallel: "/@log" -> "/mnt/archinstall/log"
 			zip(lsblk_info.fsroots, lsblk_info.mountpoints, strict=True)
 		)
 
 		# ID 256 gen 16 top level 5 path @
 		for line in result.splitlines():
-			# expected output format:
-			# ID 257 gen 8 top level 5 path @home
-			# split on the field name, a subvolume name can hold spaces
+			# not on spaces, a subvolume name can hold them
 			name = Path(line.split(' path ', maxsplit=1)[-1])
 			sub_vol_mountpoint = btrfs_subvol_info.get('/' / name)
 			subvol_infos.append(
@@ -540,14 +521,12 @@ class DeviceHandler:
 	def paths_on_device(
 		cls, device_path: Path, sysfs: Path = Path('/sys/block')
 	) -> set[str]:
-		# the disk, its partitions and the mappers stacked on them (a PV can
-		# be any of these: LVM on LUKS). sysfs, not partition_infos: that
-		# one is stale once a new table is committed
+		# partition_infos is stale once a new table is committed
 		disk = sysfs / device_path.name
 		on_disk = {f'/dev/{device_path.name}'}
 		on_disk |= {f'/dev/{p.name}' for p in disk.glob(f'{device_path.name}*')}
 		on_disk |= {
-			f'/dev/mapper/{name}'
+			f'/dev/mapper/{name}'  # a PV can be a mapper: LVM on LUKS
 			for name in cls.dm_names_on_device(device_path, sysfs)
 		}
 		return on_disk
@@ -684,8 +663,7 @@ class DeviceHandler:
 			ModificationStatus.DELETE,
 		}:
 			info(f'Delete existing partition: {part_mod.safe_dev_path}')
-			# resolve on the disk being committed: cached partition
-			# objects can belong to another Disk instance and parted
+			# cached ones can belong to another Disk instance, parted
 			# refuses cross-disk deletes
 			partition = disk.getPartitionByPath(str(part_mod.safe_dev_path))
 
@@ -987,9 +965,7 @@ class DeviceHandler:
 		filtered_part = [p for p in modification.partitions if not p.exists()]
 
 		for part_mod in filtered_part:
-			# if the entire disk got nuked then we don't have to delete
-			# any existing partitions anymore because
-			# they're all gone already
+			# a wiped disk has none left
 			requires_delete = modification.wipe is False
 			self._setup_partition(
 				part_mod,
@@ -1209,15 +1185,14 @@ class DeviceHandler:
 	def dm_names_on_device(
 		device_path: Path, sysfs: Path = Path('/sys/block')
 	) -> list[str]:
-		# `dmsetup ls` names every mapper on the host with no hint of what it
-		# sits on; tearing all of them down took the host's own LUKS/LVM with
-		# it. sysfs knows: /sys/block/dm-N/slaves/ lists the backing devices,
-		# a partition of the disk or another dm-M for stacked mappers.
 		disk = sysfs / device_path.name
 
 		def hops_to_disk(block: str, hops: int) -> int | None:
 			if block == disk.name or (disk / block).is_dir():
 				return hops
+			# backing devices: a partition or a stacked dm-M. `dmsetup ls`
+			# does not tell, tearing it all down took the host's own
+			# LUKS/LVM
 			slaves = sysfs / block / 'slaves'
 			if not block.startswith('dm-') or not slaves.is_dir():
 				return None
@@ -1246,9 +1221,6 @@ class DeviceHandler:
 			return False
 
 	def _wipe(self, dev_path: Path) -> None:
-		# Wipe a device (partition or otherwise) of meta-data, be it file
-		# system, LVM, etc. @param dev_path:      Device path of the partition
-		# to be wiped. @type dev_path:               str
 		with dev_path.open('wb') as p:
 			# 1-sector partitions exist (ChromeOS KERN-C/ROOT-C),
 			# past-end write = ENOSPC
@@ -1258,9 +1230,8 @@ class DeviceHandler:
 			p.write(bytearray(min(1024, size)))
 
 	def wipe_dev(self, block_device: BDevice) -> None:
-		# Wipe the block device of meta-data, be it file system, LVM, etc.
-		# This is not intended to be secure, but rather to ensure that
-		# auto-discovery tools don't recognize anything here.
+		# Not a secure wipe: only keeps auto-discovery tools from recognizing
+		# anything
 		info(f'Wiping partitions and metadata: {block_device.device_info.path}')
 
 		# VGs first: pvs finds them by the PV label wipefs erases, and an

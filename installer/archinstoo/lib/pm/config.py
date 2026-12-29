@@ -66,12 +66,10 @@ def _pristine(conf: Path) -> str:
 
 class PacmanConfig:
 	def __init__(self, target: Path | None) -> None:
-		# reads and writes go to the conf this instance was built for: the
-		# live one, or the stock conf pacstrap installed in the target. The
-		# two are never copied over each other, so the installed system
-		# reflects the configuration and not the ISO that ran the installer
 		self._target = target
 		self._conf_path = (
+			# the stock conf pacstrap installed, never a copy of the live
+			# one
 			target / PACMAN_CONF.relative_to_root()
 			if target
 			else live(PACMAN_CONF)

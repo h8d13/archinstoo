@@ -162,12 +162,9 @@ def _copy_iso_network_config(
 	if not enable_services:
 		return
 
-	# a foreign host keeps nothing the target can read: alpine's udhcpc holds
-	# its lease in memory and writes no config at all, debian's ifupdown names
-	# an interface file Arch has no reader for. Copying is not on the table, so
-	# translate the one thing that host was doing (DHCP on the wire) instead of
-	# handing over an install with no client and no .network
 	warn('Nothing to copy from this host, giving the target wired DHCP instead')
+	# alpine's udhcpc writes no config, Arch can't read debian's ifupdown: the
+	# target would have no DHCP client and no .network
 	_write_wired_dhcp(installation)
 	installation.enable_service('systemd-networkd')
 

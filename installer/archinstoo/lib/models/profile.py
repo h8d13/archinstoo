@@ -64,9 +64,8 @@ def seat_packages(pref: object) -> list[str]:
 
 
 def seat_services(pref: object) -> list[str]:
-	# per the issue above, only seatd needs its service enabled. logind is
-	# already up as part of systemd, and polkit is D-Bus activated with no
-	# [Install] section, so enabling it exits 0 and does nothing.
+	# logind is already up with systemd, polkit is D-Bus activated with no [Install]
+	# section
 	return [SeatAccess.seatd.value] if pref == SeatAccess.seatd.value else []
 
 

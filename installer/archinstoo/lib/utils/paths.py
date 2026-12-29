@@ -19,12 +19,10 @@ _DATA_DIRS = ('share', 'lib')
 
 
 def data_paths(anchor: str, *relative: str) -> list[Path]:
-	# Data a package ships next to its binaries. /usr on an FHS host, plus the
-	# prefix the anchor binary resolves into, which is the only root a store
-	# based distro has (NixOS keeps no /usr/share whatsoever). Callers get the
-	# candidates in preference order and pick the ones that exist.
+	# data a package ships next to its binaries, candidates in preference order
 	roots = [Path('/usr')]
 	if binary := which(anchor):
+		# the only root on a store based distro (NixOS has no /usr/share)
 		roots.append(Path(binary).resolve().parent.parent)
 
 	return [

@@ -197,9 +197,7 @@ class PMenu(AbstractSubMenu[PacmanConfiguration]):
 		)
 
 	def _define_menu_options(self) -> list[MenuItem]:
-		# mirror regions are archlinux.org's network; Arch Ports resolves
-		# through the Server lines its own pacman.conf ships, so off x86_64
-		# there is nothing to pick from
+		# x86_64 only: Arch Ports uses the Server lines of its pacman.conf
 		regions = [
 			MenuItem(
 				text='Select regions',
@@ -359,9 +357,7 @@ def select_custom_mirror(
 
 
 def optional_repositories() -> list[Repository]:
-	# the commented-out sections of the port's pacman.conf: multilib and
-	# testing on archlinux.org, testing only on Arch Ports (forge ships
-	# enabled there, nothing to toggle)
+	# the commented-out sections of the port's pacman.conf
 	if SysInfo.is_x86_64():
 		return [
 			Repository.Multilib,
@@ -369,6 +365,7 @@ def optional_repositories() -> list[Repository]:
 			Repository.CoreTesting,
 			Repository.ExtraTesting,
 		]
+	# Arch Ports: forge ships enabled
 	return [Repository.CoreTesting, Repository.ExtraTesting]
 
 

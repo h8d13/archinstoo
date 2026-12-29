@@ -10,24 +10,22 @@ if TYPE_CHECKING:
 class FlatpakApp:
 	@property
 	def packages(self) -> list[str]:
-		# sandboxed apps reach file chooser, screenshots and settings
-		# through a portal backend; the gtk one is the generic fallback for
-		# desktops that ship none
+		# gtk: portal fallback (file chooser, screenshots) for desktops that
+		# ship none
 		return ['flatpak', 'xdg-desktop-portal-gtk']
 
 	def install(self, install_session: Installer) -> None:
 		debug('Installing flatpak')
 		install_session.add_additional_packages(self.packages)
 
-		# system-wide fallback: a <desktop>-portals.conf (plasma, gnome,
-		# sway, ...) still wins, this only catches WMs that ship none (i3,
-		# bspwm, awesome, ...)
 		conf = (
 			install_session.target
 			/ 'etc/xdg/xdg-desktop-portal/portals.conf'
 		)
 		conf.parent.mkdir(parents=True, exist_ok=True)
 		if not conf.exists():
+			# a <desktop>-portals.conf still wins, this catches WMs that
+			# ship none
 			conf.write_text('[preferred]\ndefault=gtk\n')
 
 		try:

@@ -190,16 +190,13 @@ def _profile_packages(name: str, settings: dict[str, Any]) -> set[str]:
 def _top_profiles(
 	entries: list[ProfileSerialization],
 ) -> tuple[list[Profile], list[Profile]]:
-	# every entry as the installer reads it: one whose main names no profile
-	# is dropped, a selection loses unknown names and each shell after the
-	# first, and a 'path' file is loaded as the code it is. With them the
-	# handler's own profiles, the ones schema.toml lists: a 'path' file can
-	# put its code under one of their names
 	if not entries:
 		return [], []
 	from archinstoo.lib.profile.profiles_handler import ProfileHandler
 
+	# drops unknown names and extra shells as the installer does
 	handler = ProfileHandler()
+	# copied first: a 'path' file can add its code under one of these names
 	stock = list(handler.profiles)
 	tops = [
 		profile
@@ -210,12 +207,9 @@ def _top_profiles(
 
 
 def _top_packages(top: Profile, stock: list[Profile]) -> set[str]:
-	# mirrors Profile.install(): desktop and server strap themselves and their
-	# selection, any other of the handler's profiles named as main straps
-	# nothing. A 'path' profile is custom code: with an install() of its own
-	# it is taken to strap like the former
-	if top in stock:
+	if top in stock:  # desktop and server strap, any other main straps nothing
 		base = SCHEMA['profile_base'].get(top.name)
+	# a 'path' profile with its own install()
 	elif type(top).install is not Profile.install:
 		base = top.effective_packages()
 	else:
@@ -271,9 +265,6 @@ def _gfx_packages(gfx: str, custom: list[str], kernels: list[str]) -> set[str]:
 
 
 def _pick(app: ApplicationSerialization, section: Section) -> set[str]:
-	# walk the section's pick path into app_config. the value's shape says how
-	# the section is read: a flag or a name takes a flat section whole, a name
-	# indexes a table, a list unions its rows
 	value: Any = app
 	for key in section.pick:
 		value = (value or {}).get(key)
@@ -283,17 +274,15 @@ def _pick(app: ApplicationSerialization, section: Section) -> set[str]:
 	table: dict[str, list[str]] = SCHEMA[section.key]
 
 	if 'packages' in table:
+		# a flag or a name: flat section
 		return set(table['packages']) if value else set()
-	if isinstance(value, list):
+	if isinstance(value, list):  # a list unions its rows
 		return {p for name in value if name in table for p in table[name]}
 	return set(table.get(value, []))
 
 
 def _application_packages(app: ApplicationSerialization) -> set[str]:
-	# every app_config category is a section with a pick; what follows is the
-	# part a pick alone cannot say. schema_gen drags the installer in, so it
-	# stays a function-local import
-	from archinstoo.lib.schema_gen import SECTIONS
+	from archinstoo.lib.schema_gen import SECTIONS  # local: drags the installer in
 
 	pkgs: set[str] = set()
 	for section in SECTIONS:
@@ -384,11 +373,6 @@ def collect(raw: ArchConfigSerialization) -> set[str]:
 		if net_type == NicType.ISO.value and _iso_has_psks():
 			pkgs.update(_flat('network_iso_extra'))
 
-	# users: an entry without a username is none, as User.parse_arguments has
-	# it. create_users wants the elevated one to have a password as well
-	# (User.any_elevated). A saved config never holds one: the menu install it
-	# was saved from did, and asks again before the next. So here an elevated
-	# user counts as having theirs
 	auth = config.get('auth_config') or {}
 	users: list[UserSerialization] = []
 	elevated = False
@@ -396,8 +380,10 @@ def collect(raw: ArchConfigSerialization) -> set[str]:
 		# annotated: .get() takes any key, the type is what checks these two
 		username: str | None = entry.get('username')
 		elev: bool | None = entry.get('elev')
-		if username:
+		if username:  # as User.parse_arguments
 			users.append(entry)
+			# create_users also wants a password (User.any_elevated): never
+			# saved and asked again, so count it as set
 			elevated = elevated or elev is True
 
 	# privilege escalation: create_users straps it once a user can use it
@@ -447,11 +433,9 @@ def collect(raw: ArchConfigSerialization) -> set[str]:
 	if zram:
 		pkgs.update(SCHEMA['swap'].get('zram', []))
 
-	# grimoire builds AUR packages on the target, so its toolchain lands there.
-	# an elevated user builds them, through sudo, doas or su: run0 needs a
-	# booted system. The AUR packages themselves are in no repo, so nothing
-	# here can resolve them
+	# in no repo, not resolved here
 	aur: list[str] = config.get('aur_packages') or []
+	# run0 needs a booted system to build
 	if aur and elevated and priv_esc != PrivilegeEscalation.Run0.value:
 		pkgs.update(_flat('aur_bootstrap'))
 

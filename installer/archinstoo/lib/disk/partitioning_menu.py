@@ -247,14 +247,9 @@ class PartitioningList(ListManager[DiskSegment]):
 			elif not selection.segment.exists():
 				not_filter += [self._actions['mark_formatting']]
 			else:
-				# only allow options if the existing partition
-				# was marked as formatting, otherwise we
-				# run into issues where
-				# 1. select a new fs -> potentially mark as wipe now
-				# 2. Switch back to old filesystem -> should unmark wipe
-				#    now, but
-				#     how do we know it was the original one?
 				not_filter += [
+					# marks a wipe, and switching back could not
+					# tell which fs was the original to unmark it
 					self._actions['set_filesystem'],
 				]
 				if self._using_gpt:
@@ -504,11 +499,10 @@ class PartitioningList(ListManager[DiskSegment]):
 		partition: PartitionModification,
 		subvols: list[SubvolumeModification],
 	) -> None:
-		# subvolumes and the partition's own mountpoint exclude each other:
-		# the mount stage lets subvolumes win, while is_root() and the
-		# layout checks read the partition's mountpoint
 		partition.btrfs_subvols = subvols
 		if subvols:
+			# exclusive: the mount stage uses subvolumes, is_root() and the
+			# layout checks this
 			partition.mountpoint = None
 
 	def _set_btrfs_subvolumes(self, partition: PartitionModification) -> None:
@@ -516,21 +510,17 @@ class PartitioningList(ListManager[DiskSegment]):
 		self._set_subvols(partition, subvols)
 
 	def _prompt_formatting(self, partition: PartitionModification) -> None:
-		# an existing partition can toggle between Exist or Modify. A format
-		# is a new filesystem: subvolumes scanned from the old one would be
-		# recreated empty after mkfs, so they go and come back on unmark
 		if partition.is_modify():
 			partition.status = ModificationStatus.EXIST
+			# unmarked: the scan comes back
 			self._set_subvols(partition, self._scanned_subvols(partition))
 			return
 		if partition.exists():
 			partition.status = ModificationStatus.MODIFY
+			# from the old fs, else recreated empty after mkfs
 			partition.btrfs_subvols = []
 
-		# If we mark a partition for formatting, but the format is CRYPTO LUKS,
-		# there's no point in formatting it really without asking the user which
-		# inner-filesystem they want to use. Since the flag 'encrypted' = True
-		# is already set, it's safe to change the filesystem for this partition.
+		# needs an inner fs; safe to change, 'encrypted' is already set
 		if partition.fs_type == FilesystemType.CRYPTO_LUKS:
 			prompt = (
 				'This partition is currently encrypted, to format it '
@@ -664,12 +654,10 @@ class PartitioningList(ListManager[DiskSegment]):
 	def _create_new_partition(
 		self, free_space: FreeSpace, data: list[DiskSegment]
 	) -> PartitionModification:
-		# SI units and bare sectors land off the MiB grain, and the next
-		# free segment starts where this one ends: snap both to MiB,
-		# the same rule the config loader enforces
+		# SI units and sectors land off the MiB grain
 		start = free_space.start.align_up()
 		length = min(self._prompt_size(free_space), free_space.end - start)
-		length = length.align_down()
+		length = length.align_down()  # the next free segment starts here
 
 		fs_type = self._prompt_partition_fs_type()
 

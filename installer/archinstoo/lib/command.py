@@ -187,13 +187,11 @@ class SysCommandWorker:
 		if self.peek_output:
 			if isinstance(output, str):
 				output = output.encode('UTF-8')
-			# the pty makes the child think it has a terminal, so pacman-key
-			# colours and pacman hides the cursor; only a real
-			# terminal wants those bytes, a log (CI, redirect,
-			# cmd_output.txt) wants the text
 			plain = clear_vt100_escape_codes(output)
 			try:
 				text = (
+					# the child sees a pty and sends colours, a log
+					# wants none
 					output if sys.stdout.isatty() else plain
 				).decode('UTF-8')
 				_cmd_output(plain.decode('UTF-8'))
@@ -226,10 +224,9 @@ class SysCommandWorker:
 			if self.ended:
 				self._reap()
 			elif not got_output and self.pid is not None:
-				# pty can stay open on a leaked daemon (gnupg
-				# post_install spawns dirmngr); reap the child by pid so
-				# a held slave can't hang us
 				try:
+					# a leaked daemon (gnupg's dirmngr) can hold the
+					# pty open
 					reaped, wait_status = os.waitpid(
 						self.pid, os.WNOHANG
 					)
@@ -268,10 +265,9 @@ class SysCommandWorker:
 		if (old_dir := str(Path.cwd())) != self.working_directory:
 			os.chdir(str(self.working_directory))
 
-		# Note: If for any reason, we get a Python exception between here
-		#   and until os.close(), the traceback will get locked inside
-		#   stdout of the child_fd object. `os.read(self.child_fd, 8192)` is the
-		#   only way to get the traceback without losing it.
+		# an exception from here until os.close() is locked inside the child's
+		# stdout: os.read(self.child_fd, 8192) is the only way to get the
+		# traceback
 
 		# a fresh pty is 0x0, and progress bars size their redraws from it.
 		# Read ours before the fork, after it the child's stdout is that pty
@@ -280,9 +276,8 @@ class SysCommandWorker:
 
 		# https://stackoverflow.com/questions/4022600/python-pty-fork-how-does-it-work
 		if not self.pid:
-			# resizing our own pty SIGWINCHes us, and the forked child still
-			# carries the menu's handler: it would
-			# redraw curses into the pty
+			# inherited menu handler: the resize below would redraw curses
+			# into the pty
 			signal.signal(signal.SIGWINCH, signal.SIG_DFL)
 			# python ignores these, exec keeps them ignored: pipes in
 			# the child printed "Broken pipe" (mkinitcpio kver, arm)
@@ -290,9 +285,7 @@ class SysCommandWorker:
 			signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
 			termios.tcsetwinsize(0, (size.lines, size.columns))
 			_cmd_history(self.cmd)
-			# C libs open fds without O_CLOEXEC (libdevmapper's
-			# /dev/mapper/control via pyparted): lvm warns about the
-			# leak in every child. subprocess does the same by default
+			# pyparted leaks /dev/mapper/control, lvm warns about it
 			os.closerange(3, os.sysconf('SC_OPEN_MAX'))
 
 			try:

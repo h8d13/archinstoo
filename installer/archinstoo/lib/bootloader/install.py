@@ -89,9 +89,7 @@ class BootloaderInstaller:
 		self.mkinitcpio = installation.mkinitcpio
 		self._disk_config = disk_config
 		self._enc = disk_config.encryption
-		# extra cmdline entries collected during the install (resume=), plus
-		# quiet/console= added by install(); a copy, the
-		# install's list stays put
+		# resume=, then quiet/console= from install(); a copy
 		self._extra_params = list(kernel_params)
 		self._zram = zram_enabled
 		self._pin_root_subvol = True
@@ -217,12 +215,9 @@ class BootloaderInstaller:
 					boot_partition, efi_partition, root, uki_enabled
 				)
 
-		# Seed /loader/random-seed in the chroot so the very first boot isn't
-		# entropy-starved. Consumed by systemd-boot, or for a UKI by the
-		# embedded systemd-stub regardless of which bootloader chainloads it.
-		# The EFI system token can't be written here (no NVRAM in the chroot);
-		# systemd-boot-random-seed.service sets it on the first real boot.
 		if efi_partition is not None and (
+			# a UKI's systemd-stub reads the seed whichever loader
+			# chainloads it
 			uki_enabled or bootloader == Bootloader.Systemd
 		):
 			seed_cmd = ['bootctl', '--graceful']
@@ -230,6 +225,8 @@ class BootloaderInstaller:
 				seed_cmd.append(
 					f'--esp-path={efi_partition.mountpoint}'
 				)
+			# no NVRAM in the chroot: systemd-boot-random-seed.service sets
+			# the EFI system token on first boot
 			seed_cmd.append('random-seed')
 			try:
 				self.arch_chroot(seed_cmd)
@@ -353,12 +350,10 @@ class BootloaderInstaller:
 			self._enc.encryption_type != EncryptionType.NO_ENCRYPTION
 			and self._enc.fido2_device
 		):
-			# auto, not the enrolled hidraw path: hidraw numbering is not
-			# stable across boots. password-echo=no per upstream
-			# archlinux/archinstall#1196 token-timeout: absent token
-			# otherwise holds the PIN/token prompt for the 30s default
-			# before falling back to the passphrase query
 			kernel_parameters.append(
+				# auto: hidraw numbering is not stable. token-timeout:
+				# an absent token holds the prompt 30s. password-echo:
+				# archlinux/archinstall#1196
 				'rd.luks.options=fido2-device=auto,token-timeout=5,password-echo=no'
 			)
 
@@ -467,26 +462,21 @@ class BootloaderInstaller:
 
 		bootctl_options = []
 
-		# A UKI is self-contained on the ESP (EFI/Linux), so systemd-boot reads
-		# nothing from a separate boot partition even though pacman still drops
-		# the raw kernel there. Naming it makes bootctl demand XBOOTLDR typing
-		# for no gain, and plain BOOT-flagged /boot then fails the install.
+		# naming /boot demands XBOOTLDR typing, a UKI on the ESP never reads it
 		if not uki_enabled and has_separate_boot(boot_partition, efi_partition):
 			bootctl_options.append(f'--esp-path={efi_partition.mountpoint}')
 			bootctl_options.append(
 				f'--boot-path={boot_partition.mountpoint}'
 			)
 
-		# bootctl since v257 detects arch-chroot as a container and silently
-		# skips writing EFI boot variables; --variables=BOOL (systemd >=258)
-		# forces the choice. We always pacstrap a current Arch target, so the
-		# flag is always present. https://github.com/systemd/systemd/pull/37144
-		# Under plain chroot it also treats the system as offline and writes
-		# the entry with a zeroed ESP partition GUID: systemd mode resolves it
 		def _bootctl_install(variables: str) -> None:
 			argv = ' '.join(
+				# explicit --variables=: arch-chroot reads as a
+				# container and bootctl silently skips the EFI entries
+				# https://github.com/systemd/systemd/pull/37144
 				('bootctl', variables, *bootctl_options, 'install')
 			)
+			# plain chroot reads as offline: zeroed ESP GUID in the entry
 			self.arch_chroot(argv, systemd_mode=True)
 
 		# removable keeps the NVRAM out of it: from an installed host the new
@@ -494,10 +484,9 @@ class BootloaderInstaller:
 		if removable:
 			_bootctl_install('--variables=no')
 		elif not Host.has_systemd():
-			# plain chroot (the bootstrap root): bootctl takes the system
-			# for offline and writes the entry with a zeroed ESP GUID,
-			# efibootmgr reads it off the disk
+			# its entry would have a zeroed ESP GUID in a plain chroot
 			_bootctl_install('--variables=no')
+			# efibootmgr reads the GUID off the disk
 			self._register_systemd_boot(efi_partition)
 		else:
 			try:
@@ -597,9 +586,8 @@ class BootloaderInstaller:
 			elif SysInfo.bitness() == 64:
 				grub_target = 'x86_64-efi'
 			else:
+				# 32bit UEFI on 64-bit CPUs, as limine
 				# https://wiki.archlinux.org/title/Unified_Extensible_Firmware_Interface
-				# mixed mode boot handling same as limine handling
-				# 32bit UEFI on 64-bit CPUs
 				grub_target = 'i386-efi'
 
 			add_options = [
@@ -622,15 +610,15 @@ class BootloaderInstaller:
 						'Could not install GRUB to '
 						f'{efi_dir}: {err}'
 					) from err
-				# firmware refused the NVRAM entry (full,
-				# read-only): EFI/BOOT needs none
-				# https://github.com/archlinux/archinstall/issues/3976
 				warn(
 					'grub-install could not register a boot '
 					f'entry, installing as removable instead: {err}'
 				)
 				try:
 					SysCommand(
+						# EFI/BOOT needs no NVRAM entry, which
+						# the firmware refused (full, read-only)
+						# https://github.com/archlinux/archinstall/issues/3976
 						[*command, '--removable'],
 						peek_output=True,
 						silent=True,
@@ -822,9 +810,6 @@ class BootloaderInstaller:
 						' --unicode --verbose',
 					)
 				except SysCallError as err:
-					# same firmware failure as grub:
-					# EFI/BOOT/BOOT*.EFI boots without an entry
-					# https://github.com/archlinux/archinstall/issues/3990
 					warn(
 						'efibootmgr could not register Limine, '
 						'installing as removable '
@@ -835,6 +820,9 @@ class BootloaderInstaller:
 						efi_partition,
 						root,
 						uki_enabled,
+						# EFI/BOOT/BOOT*.EFI boots without an
+						# entry
+						# https://github.com/archlinux/archinstall/issues/3990
 						removable=True,
 					)
 					return
@@ -1185,9 +1173,8 @@ class BootloaderInstaller:
 					else:
 						config[index] = m.group(1)
 				elif line.startswith('#default_options='):
-					# rebuild deterministically: the mkinitcpio
-					# template ships default_options with --splash,
-					# which we drop unless asked.
+					# rebuilt: the mkinitcpio template ships
+					# --splash on
 					opts = f'--osrelease /etc/os-release.d/{kernel}'
 					if splash:
 						opts += (

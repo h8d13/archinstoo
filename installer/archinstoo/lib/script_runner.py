@@ -24,14 +24,14 @@ def _script_parts(script: str) -> list[str]:
 
 
 def _check_script(script: str) -> None:
-	# find it without importing it (its imports need what bootstrap has yet
-	# to install, and a script without main() runs on import), so a missing
-	# name or a bare namespace (dev) fails before root checks and bootstrap
 	module = '.'.join(('archinstoo.scripts', *_script_parts(script)))
 	try:
+		# no import: its deps may wait for bootstrap, and one without main()
+		# would run
 		spec = importlib.util.find_spec(module)
 	except ModuleNotFoundError:
 		spec = None
+	# a bare namespace (dev)
 	if spec is None or spec.submodule_search_locations is not None:
 		raise _script_not_found(script)
 
@@ -42,14 +42,11 @@ def _run_script(script: str) -> None:
 	try:
 		loaded = importlib.import_module(module)
 	except ModuleNotFoundError as e:
-		# only the script or one of its namespaces missing is a usage error; a
-		# bad import inside the script (`e.name` is the module it asked for)
-		# must surface as the crash it is, or `--script` exits
-		# 0 having done nothing
 		namespaces = {
 			'.'.join(('archinstoo.scripts', *parts[:i]))
 			for i in range(1, len(parts) + 1)
 		}
+		# a bad import inside the script: crash, else exit 0 having done nothing
 		if e.name not in namespaces:
 			raise
 		raise _script_not_found(script) from e

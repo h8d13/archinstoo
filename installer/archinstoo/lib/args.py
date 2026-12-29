@@ -251,11 +251,10 @@ class ArchConfig:
 		# subscripted: GfxDriver() takes any object, .get() any key
 		if args_config.get('gfx_driver'):
 			arch_config.gfx_driver = GfxDriver(args_config['gfx_driver'])
-		# names outside the custom pool are dropped: unknown ones, and dkms
-		# with its nvidia variant, which the kernel list decides. A list, as
-		# an entry that is no name at all (a nested list) cannot be hashed
+		# a list: a nested list in the config cannot be hashed
 		pool = [p.value for p in GFX_CUSTOM_CHOICES]
 		picked = args_config.get('gfx_packages') or []
+		# also drops dkms and its nvidia variant, the kernel list decides those
 		arch_config.gfx_packages = [GfxPackage(p) for p in picked if p in pool]
 		if dropped := [p for p in picked if p not in pool]:
 			debug(f'Ignoring gfx_packages {dropped!r}: not a custom choice')
@@ -295,9 +294,8 @@ class ArchConfigHandler:
 		return self._args
 
 	def get_script(self) -> str:
-		# --script alone decides what runs. ArchConfig.script is a label written
-		# into the saved JSON so resume knows what produced it, and --config-url
-		# fetches that JSON remotely: a config must not pick the code path.
+		# never ArchConfig.script: --config-url is remote, a config must not
+		# pick the code path
 		return self.args.script or DEFAULT_SCRIPT
 
 	def pass_args_to_subscript(self) -> None:

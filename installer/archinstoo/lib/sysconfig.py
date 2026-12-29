@@ -14,13 +14,8 @@ def write_hostname(target: Path, hostname: str) -> None:
 
 
 def write_environment(target: Path, env_vars: dict[str, str]) -> None:
-	# pam_env exports /etc/environment into the session, graphical ones
-	# included, which is the only path Wayland has for XKB_DEFAULT_* and
-	# the one $TERMINAL rides on. Callers own the keys they hand over, so a
-	# key already in the file is rewritten where it stands: a second pass
-	# over the running system (packages script) must neither stack a
-	# duplicate line nor leave the old value winning. Lines nobody claims
-	# stay untouched.
+	# pam_env exports it into every session, the only way in for Wayland's
+	# XKB_DEFAULT_* and $TERMINAL
 	if not env_vars:
 		return
 
@@ -31,6 +26,8 @@ def write_environment(target: Path, env_vars: dict[str, str]) -> None:
 	kept = []
 	for line in lines:
 		key = line.split('=', 1)[0]
+		# rewritten in place: a second pass must not stack duplicates or leave
+		# the old value winning
 		kept.append(f'{key}={pending.pop(key)}' if key in pending else line)
 
 	kept += [f'{k}={v}' for k, v in pending.items()]

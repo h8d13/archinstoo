@@ -35,12 +35,9 @@ def _measure_speed(mirror: MirrorStatusEntryV3, retries: int) -> float:
 		req = urllib.request.Request(url=test_db)  # noqa: S310
 
 		try:
-			# timer first: arms SIGALRM before urlopen so
-			# the timeout bounds the connect phase too, not
-			# just read(). Else a multi-homed unreachable
-			# mirror walks every dead address at 5s each
-			# (Errno 101 / pre-403 stalls) before skipping.
 			with (
+				# first: bounds the connect too, else a multi-homed
+				# unreachable mirror takes 5s per dead address
 				DownloadTimer(timeout=5) as timer,
 				urllib.request.urlopen(  # noqa: S310
 					req, None, 5

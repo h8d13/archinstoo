@@ -59,9 +59,6 @@ class UserCreator:
 			step=True,
 		)
 
-		# an elevated user without a password could not use sudo/doas: no
-		# package then, and no rules or makepkg override for it either. wheel
-		# and su remain
 		if self._escalation and not User.any_elevated(self._users):
 			if any(user.elev for user in self._users):
 				tool = self._escalation.value
@@ -69,6 +66,8 @@ class UserCreator:
 					'No elevated user has a password: '
 					f'{tool} is not set up'
 				)
+			# sudo/doas are unusable without a password: no package, rules
+			# or makepkg override either. wheel and su remain
 			self._escalation = None
 
 		# Install the privilege escalation package

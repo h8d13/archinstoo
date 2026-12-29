@@ -1527,12 +1527,10 @@ class Tui:
 		curses.curs_set(0)
 		curses.set_escdelay(25)
 
-		# disable XON/XOFF flow control so Ctrl+Q (and Ctrl+S) reach
-		# getch() instead of the tty; curses.endwin() restores the
-		# original termios on teardown
 		with contextlib.suppress(Exception):
 			fd = sys.stdin.fileno()
 			attrs = termios.tcgetattr(fd)
+			# Ctrl+Q/Ctrl+S reach getch(); endwin() restores it
 			attrs[0] &= ~(termios.IXON | termios.IXOFF)
 			termios.tcsetattr(fd, termios.TCSANOW, attrs)
 

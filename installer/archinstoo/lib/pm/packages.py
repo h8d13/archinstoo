@@ -66,24 +66,21 @@ def enrich_package_info(
 
 @lru_cache
 def list_available_packages() -> dict[str, AvailablePackage]:
-	# Every repo section in the live pacman.conf, no explicit list: the conf is
-	# already the truth pacstrap installs from (PacmanConfig.apply() writes it
-	# before this menu opens), so a host's own repos (cachyos, multilib, ...)
-	# show up without archinstoo having to know their names.
 	packages: dict[str, AvailablePackage] = {}
 
 	try:
+		# every repo of the live conf, a host's own included (cachyos...):
+		# pacstrap installs from the same one
 		_sync_db('-Sy')
 	except Exception as e:
 		debug(f'Failed to sync Arch Linux package database: {e}')
 
 	try:
-		# -Sl walks repos in conf order, so setdefault (not
-		# assignment) keeps the same winner pacman would pick when a
-		# name exists in more than one repo
 		for line in _sync_db('-Sl'):
 			parts = line.decode().strip().split()
 			if len(parts) >= 3:
+				# -Sl is in conf order: the first repo wins, as in
+				# pacman
 				packages.setdefault(
 					parts[1],
 					_create_package_stub(
@@ -137,10 +134,9 @@ def _parse_package_output(package_meta: list[str]) -> AvailablePackage:
 
 
 def with_dependencies(names: set[str], last: list[str]) -> set[str]:
-	# all a fresh target gets for these names: pacman's own answer, against an
-	# empty local db. Nothing when one of them is in no synced repo.
-	# last: installed after the rest, whose packages may provide what they need
+	# all a fresh target gets for these names, nothing when one is in no synced repo
 	root = workdir() / 'fresh'
+	# empty local db: pacman answers for a fresh target
 	(root / 'local').mkdir(parents=True, exist_ok=True)
 	if not (sync := root / 'sync').is_symlink():
 		sync.symlink_to(live(PACMAN_DB) / 'sync')
@@ -149,6 +145,7 @@ def with_dependencies(names: set[str], last: list[str]) -> set[str]:
 		[
 			*('pacman', '-Sp', '--noconfirm', '--print-format', '%n'),
 			*('--config', str(live(PACMAN_CONF)), '--dbpath', str(root)),
+			# last: the others may provide what these need
 			*sorted(names, key=lambda name: (name in last, name)),
 		],
 		capture_output=True,

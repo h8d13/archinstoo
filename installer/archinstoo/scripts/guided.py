@@ -142,11 +142,9 @@ def perform_installation(
 			users = config.auth_config.users if config.auth_config else None
 			install_applications(installation, app_config, users)
 
-		# before the bootloader: grub-btrfs ships
-		# /etc/grub.d/41_snapshots-btrfs, and grub-mkconfig only runs once, so
-		# the snapshots submenu is in grub.cfg from the first boot (and in every
-		# rolled-back grub.cfg)
 		boot_config = config.bootloader_config
+		# before the bootloader: grub-mkconfig runs once and needs
+		# 41_snapshots-btrfs for its submenu
 		installation.setup_btrfs_snapshot(
 			boot_config.bootloader if boot_config else None
 		)
@@ -168,10 +166,9 @@ def perform_installation(
 			headers = [f'{kernel}-headers' for kernel in config.kernels]
 			installation.add_additional_packages(headers)
 
-		# before the profiles, as some desktops need the driver to satisfy deps
-		# (vulkan-driver virtual group). Independent of them too: a headless box
-		# picks a driver and never selects a profile.
 		if config.gfx_driver:
+			# before the profiles, some desktops need vulkan-driver; a
+			# headless box can pick one without any
 			profile_handler.install_gfx_driver(
 				installation, config.gfx_driver, config.gfx_packages
 			)
@@ -278,9 +275,8 @@ def perform_installation(
 def _validate_silent(config: ArchConfig) -> None:
 	require_disk_config(config)
 
-	# the menu runs these before it lets you start; unattended skipped them
-	# entirely, so a bad pairing only showed up as a failed bootloader
-	# install after pacstrap, or a system that installs and never boots
+	# unattended skips the menu's checks: a bad pairing would fail after pacstrap,
+	# or install and never boot
 	if bootloader_errors := validate_bootloader(
 		config.bootloader_config, config.disk_config, SysInfo.has_uefi()
 	):

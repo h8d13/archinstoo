@@ -48,11 +48,9 @@ def set_locale(installation: Installer, locale_config: LocaleConfiguration) -> b
 		error(f'Failed to run locale-gen on target: {e}')
 		return False
 
-	# always fully qualified: bare SUPPORTED entries ("en_IL UTF-8") compile
-	# under the bare name, but localedef also registers a normalized-codeset
-	# alias (locarchive.c), so LANG=en_IL.UTF-8 resolves and UTF-8 stays
-	# visible to tools sniffing LANG (tmux et al.)
 	(installation.target / 'etc/locale.conf').write_text(
+		# qualified even for bare entries ("en_IL UTF-8"): localedef registers
+		# the alias (locarchive.c), tmux et al. sniff LANG for UTF-8
 		f'LANG={lang}.{encoding}{modifier}\n'
 	)
 	info(f'Set locale LANG={lang}.{encoding}{modifier}')
@@ -87,9 +85,7 @@ def set_keyboard(installation: Installer, locale_config: LocaleConfiguration) ->
 
 	variant = locale_config.xkb_variant
 
-	# (Xorg InputClass option, vconsole.conf key, value). Layout is always
-	# set, the rest only when chosen; the three consumers below all read
-	# their own names off this one list
+	# (InputClass option, vconsole.conf key, value)
 	settings = [('XkbLayout', 'XKBLAYOUT', layout)]
 	optional = (
 		('XkbModel', 'XKBMODEL', locale_config.xkb_model),
@@ -113,10 +109,8 @@ def set_keyboard(installation: Installer, locale_config: LocaleConfiguration) ->
 	(xorg_conf_dir / '00-keyboard.conf').write_text(content)
 	info(f'Wrote X11 keyboard config: layout={layout} variant={variant or "-"}')
 
-	# systemd-localed reads the XKB layout from vconsole.conf in preference to
-	# the Xorg InputClass (v253), and writes it back there, so that file is the
-	# canonical store; 00-keyboard.conf above stays for X servers started
-	# without localed in the picture
+	# systemd-localed (v253) prefers vconsole.conf over the InputClass and writes
+	# back there
 	_set_vconsole_xkb(installation.target, {key: val for _, key, val in settings})
 
 	# Wayland: libxkbcommon reads neither file, so the layout has to reach the
@@ -129,9 +123,6 @@ def set_keyboard(installation: Installer, locale_config: LocaleConfiguration) ->
 
 
 def _set_vconsole_xkb(target: Path, values: dict[str, str]) -> None:
-	# set_vconsole() ran earlier in the install and owns KEYMAP/FONT; keep
-	# those lines and replace the whole XKB* block, so a second call neither
-	# stacks duplicates nor leaves a key the new selection dropped
 	vconsole_path = target / 'etc/vconsole.conf'
 	lines = (
 		vconsole_path.read_text().splitlines()
@@ -141,6 +132,8 @@ def _set_vconsole_xkb(target: Path, values: dict[str, str]) -> None:
 	kept = [
 		line
 		for line in lines
+		# KEYMAP/FONT are set_vconsole()'s; the whole XKB* block goes, so no
+		# duplicates or stale keys
 		if not line.split('=')[0].strip().startswith('XKB')
 	]
 

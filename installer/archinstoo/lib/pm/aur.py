@@ -34,12 +34,11 @@ def sudo_aur_rule(username: str) -> str:
 
 
 def doas_aur_rules(username: str) -> str:
-	# doas matches cmd against argv[0] as typed: grimoire runs `doas
-	# pacman`, makepkg -i runs `doas /usr/bin/pacman` (PACMAN_PATH),
-	# so both spellings need a rule
 	keep = ' '.join(KEEP_ENV)
 	return ''.join(
 		f'permit nopass setenv {{ {keep} }} {username} as root cmd {cmd}\n'
+		# doas matches argv[0] as typed: grimoire uses the first, makepkg -i the
+		# second (PACMAN_PATH)
 		for cmd in ('pacman', '/usr/bin/pacman')
 	)
 

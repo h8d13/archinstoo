@@ -52,11 +52,10 @@ def _resume_offset(installation: Installer, fs_type: str, swapfile: str) -> str:
 			else str(result).strip()
 		)
 
-	# the kernel wants the offset in PAGE_SIZE units, filefrag's
-	# default unit is the fs block size; page size is an arch
-	# property (arm64 kernels ship 4k/16k/64k), not always 4096
+	# not always 4096: arm64 ships 4k/16k/64k
 	page_size = os.sysconf('SC_PAGE_SIZE')
 	result = installation.arch_chroot(
+		# the kernel wants PAGE_SIZE units, filefrag defaults to fs blocks
 		['filefrag', f'-b{page_size}', '-v', swapfile]
 	)
 	out = (

@@ -73,29 +73,22 @@ def log_read(offset: int = 0) -> bytes:
 
 
 def clean(raw: bytes) -> str:
-	# busybox ash (alpine) prefixes its cursor-position query with a bare ESC
-	# ('\x1b\x1b[6n'), and one left on the end of the prompt line is enough to
-	# make it stop looking like a prompt, so wait_idle never fires. Drop any
-	# ESC the sequence patterns above did not consume
-	# the tty's onlcr turns an explicit '\r\n' into '\r\r\n' (systemd status
-	# lines, agetty), so runs of CR before LF are one line end, not blanks.
-	# A lone CR is a redraw (pacman progress bars): keep it as a line break
+	# onlcr turns '\r\n' into '\r\r\n' (systemd status lines, agetty): one line end
 	text = re.sub(r'\r+\n', '\n', raw.decode('utf-8', 'replace'))
 	# readline rings BEL for the ^U serial_write sends on an empty line
 	return (
 		ANSI.sub('', text)
+		# busybox ash's bare ESC hides the prompt from wait_idle
 		.replace('\x1b', '')
 		.replace('\x07', '')
-		.replace('\r', '\n')
+		.replace('\r', '\n')  # lone CR: a redraw (pacman progress bars)
 	)
 
 
 def paced_send(sock: socket.socket, payload: bytes) -> None:
-	# Pace it. The emulated 16550 takes 16 bytes at a time, so a big
-	# write is always partial, and QEMU's retry re-sends a byte it
-	# already delivered ('git' arriving as 'gitt'). Small writes with a
-	# gap keep the FIFO from ever being the thing that truncates us.
 	for start in range(0, len(payload), 8):
+		# the 16550 takes 16 bytes: on a partial write QEMU's retry re-sends one
+		# ('git' arriving as 'gitt')
 		sock.sendall(payload[start : start + 8])
 		time.sleep(0.015)
 
@@ -103,10 +96,8 @@ def paced_send(sock: socket.socket, payload: bytes) -> None:
 def serial_write(data: bytes, kill_line: bool = True) -> None:
 	with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
 		sock.connect(str(SERIAL))
-		# ^U first: anything the guest left half-typed (zsh refusing to run
-		# a missing binary, an aborted paste) would otherwise get this
-		# command appended to it, and neither line would ever execute.
-		# Raw keys skip it: ^U is itself input to whatever is reading.
+		# ^U clears a half-typed line this would be appended to; raw keys skip
+		# it, there it is input
 		paced_send(sock, b'\x15' + data if kill_line else data)
 		# chardev drops buffered input on hangup, let QEMU drain first
 		time.sleep(0.2)
@@ -201,10 +192,6 @@ def cmd_send(args: argparse.Namespace) -> None:
 
 
 def wait_idle(timeout: float) -> bool:
-	# Typing while the guest is mid-command loses the leading bytes of the
-	# new line ('systemctl' arrived as 'stemctl'), so wait for a prompt to
-	# be the last thing on the console. An interrupted run leaves the guest
-	# running: the VM is a daemon, it never noticed we walked away.
 	deadline = time.time() + timeout
 	while True:
 		lines = [
@@ -212,6 +199,8 @@ def wait_idle(timeout: float) -> bool:
 			for ln in clean(log_read()).splitlines()
 			if ln.strip()
 		]
+		# typed mid-command, a line loses its first bytes ('stemctl'); an
+		# interrupted run leaves the guest busy
 		if lines and IDLE.search(lines[-1]):
 			return True
 		if time.time() >= deadline:
@@ -230,10 +219,8 @@ def marked_run(cmd: str, timeout: float) -> tuple[str, int | None]:
 	serial_write(f'{cmd}; echo {marker}rc=$?\n'.encode())
 	# 'rc=$?' in the echoed command line can't match 'rc=<digits>'
 	text, match = wait_for(re.escape(marker) + r'rc=(\d+)', timeout, offset)
-	# the match lands while the shell is still writing what follows the
-	# marker (systemd's OSC 3008 end tag, the next prompt): cut there, a
-	# half-written sequence would otherwise leak through as text
 	if match:
+		# what follows (OSC 3008 end tag, prompt) may be half written
 		text = text[: match.end()]
 	# drop the shell's echo of what we typed and grml zsh's prompt padding
 	body = [
@@ -254,13 +241,12 @@ def cmd_run(args: argparse.Namespace) -> NoReturn:
 
 
 def cmd_capture(args: argparse.Namespace) -> NoReturn:
-	# ttyS1 carries only what the command wrote, verbatim: no echo of what
-	# we typed, no prompt, no escape noise, no kernel messages in between.
-	# ttyS0 still carries the marker that says when the command finished.
 	cap_offset = CAPTURE.stat().st_size if CAPTURE.exists() else 0
 	offset = log_size()
 	marker = f'A2VM{offset}'
 	# subshell, so a 'a; b; c' command redirects all of it and not just c
+	# output alone on ttyS1: no echo, prompt or kernel messages. ttyS0 gets the end
+	# marker
 	serial_write(f'({args.cmd}) >/dev/ttyS1 2>&1; echo {marker}rc=$?\n'.encode())
 	_, match = wait_for(re.escape(marker) + r'rc=(\d+)', args.timeout, offset)
 	with CAPTURE.open('rb') as fh:
@@ -273,9 +259,7 @@ def cmd_capture(args: argparse.Namespace) -> NoReturn:
 
 
 def cmd_login(args: argparse.Namespace) -> None:
-	# wait for agetty first: bytes sent before it opens ttyS0 are dropped,
-	# which looks exactly like a hang. archiso root has no password, an
-	# installed target does, hence --password.
+	# bytes sent before agetty opens ttyS0 are dropped, which looks like a hang
 	text, match = wait_for(r'login:', args.timeout)
 	if not match:
 		print('\n'.join(text.splitlines()[-10:]))
@@ -283,7 +267,7 @@ def cmd_login(args: argparse.Namespace) -> None:
 		raise SystemExit(1)
 	offset = log_size()
 	serial_write(args.user.encode() + b'\n')
-	if args.password:
+	if args.password:  # archiso root has none
 		_, match = wait_for(r'[Pp]assword:', args.timeout, offset)
 		if not match:
 			error('no password prompt')
@@ -299,14 +283,12 @@ def cmd_login(args: argparse.Namespace) -> None:
 	# ttyS0 defaults to 80 cols, which chops long command echoes into
 	# garbage mid-token; widen so 'run' output stays parseable
 	serial_write(b'stty cols 400 rows 100\n')
-	# grml zsh ships 'correct' on: one mangled byte turns a command into an
-	# interactive 'correct git to _git [nyae]?' prompt that eats the next
-	# keystroke and wedges the session. Fail loudly instead.
-	# Wait for the prompt in between: a TCG guest is still chewing on stty
-	# when the next line lands and loses its tail ('unsetopt corre').
+	# a TCG guest still busy with stty loses the next line's tail
 	if not wait_idle(args.timeout):
 		error('no prompt after stty')
 		raise SystemExit(1)
+	# one mangled byte opens a 'correct' prompt that eats the next key and wedges
+	# the session
 	serial_write(b'[ -n "$ZSH_VERSION" ] && unsetopt correct\n')
 	if not wait_idle(args.timeout):
 		error('no prompt after unsetopt')
