@@ -1,3 +1,4 @@
+import textwrap
 from typing import TYPE_CHECKING, override
 
 from archinstoo.lib.args import ArchConfig
@@ -108,10 +109,11 @@ class SystemMenu(AbstractSubMenu[ArchConfig]):
 
 
 def select_kernel_headers(preset: bool) -> bool:
-	header = (
-		'Install kernel headers?\n\n'
-		'Useful for building out-of-tree drivers or DKMS modules,\n'
-		'especially for non-standard kernel variants.\n'
-	)
+	header = textwrap.dedent("""\
+		Install kernel headers?
+
+		Useful for building out-of-tree drivers or DKMS modules,
+		especially for non-standard kernel variants.
+	""")
 	choice = prompt_yes_no(header, preset)
 	return preset if choice is None else choice
