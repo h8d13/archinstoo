@@ -1976,10 +1976,12 @@ class DiskEncryption:
 			p.luks_mapper for p in self.partitions
 		)
 
-	def slot_limits(self, part: PartitionModification) -> tuple[int | None, int]:
+	def slot_limits(
+		self, dev: PartitionModification | LvmVolume
+	) -> tuple[int | None, int]:
 		# (pbkdf memory, iter time) of a keyslot: the BOOT_ overrides for /boot,
 		# else no memory cap and the user's iter time
-		if not part.is_boot():
+		if isinstance(dev, LvmVolume) or not dev.is_boot():
 			return None, self.iter_time
 		return (
 			BOOT_PBKDF_MEMORY if self.pbkdf.is_argon2 else None,

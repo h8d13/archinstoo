@@ -9,7 +9,10 @@ from archinstoo.lib.models.device import (
 from archinstoo.lib.output import debug, info
 
 if TYPE_CHECKING:
+	from collections.abc import Sequence
 	from pathlib import Path
+
+	from archinstoo.lib.models.device import LvmVolume, PartitionModification
 
 
 class KeyFileGenerator:
@@ -29,13 +32,15 @@ class KeyFileGenerator:
 		info(f'Generating key files for {enc_type.value}...')
 		match enc_type:
 			case EncryptionType.LUKS:
-				self._generate_key_files_partitions()
+				self._generate_entries(self._disk_encryption.partitions)
 			case EncryptionType.LUKS_ON_LVM:
-				self._generate_key_file_lvm_volumes()
+				self._generate_entries(
+					self._disk_encryption.lvm_volumes
+				)
 			case EncryptionType.LVM_ON_LUKS:
 				# LvmOnLuks: the LUKS container holds an LVM PV, root is
 				# a volume inside it. The partition itself isn't "root",
-				# so _generate_key_files_partitions can't detect it via
+				# so _generate_entries can't detect it via
 				# is_root(). Handle it directly here.
 				if self._disk_encryption.auto_unlock_root:
 					for (
@@ -58,69 +63,39 @@ class KeyFileGenerator:
 						break
 		return self._files
 
-	def _generate_key_files_partitions(self) -> None:
-		root_is_encrypted = any(
-			p.is_root() for p in self._disk_encryption.partitions
+	def _generate_entries(
+		self, devs: Sequence[PartitionModification | LvmVolume]
+	) -> None:
+		enc = self._disk_encryption
+		# on an unencrypted root a keyfile would sit in plaintext, and a
+		# pre-opened device has no passphrase to add one: both prompt at boot
+		use_keyfile = (
+			any(d.is_root() for d in devs) and not enc.is_pre_mounted()
 		)
 
-		for part_mod in self._disk_encryption.partitions:
+		for dev in devs:
 			luks_handler = Luks2(
-				part_mod.safe_dev_path,
-				mapper_name=part_mod.mapper_name,
-				password=self._disk_encryption.encryption_password,
+				dev.safe_dev_path,
+				mapper_name=dev.mapper_name,
+				password=enc.encryption_password,
 			)
 
-			if not part_mod.is_root():
-				debug(f'Creating crypttab entry: {part_mod.dev_path}')
-				# pre-opened: no passphrase to derive from
-				if root_is_encrypted and not part_mod.luks_mapper:
-					pbkdf_memory, iter_time = (
-						self._disk_encryption.slot_limits(
-							part_mod
-						)
-					)
-					luks_handler.create_keyfile(
-						self.target,
-						pbkdf_memory=pbkdf_memory,
-						iter_time=iter_time,
-						pbkdf=self._disk_encryption.pbkdf,
-					)
-				else:
-					# unencrypted root (keyfile would sit in
-					# plaintext) or pre-opened: prompt via crypttab
-					luks_handler.create_crypttab_entry(self.target)
+			if dev.is_root():
+				if enc.auto_unlock_root:
+					self._create_root_keyfile(luks_handler)
+				continue
 
-			if (
-				self._disk_encryption.auto_unlock_root
-				and part_mod.is_root()
-			):
-				self._create_root_keyfile(luks_handler)
-
-	def _generate_key_file_lvm_volumes(self) -> None:
-		root_is_encrypted = any(
-			v.is_root() for v in self._disk_encryption.lvm_volumes
-		)
-
-		for vol in self._disk_encryption.lvm_volumes:
-			luks_handler = Luks2(
-				vol.safe_dev_path,
-				mapper_name=vol.mapper_name,
-				password=self._disk_encryption.encryption_password,
-			)
-
-			if not vol.is_root():
-				debug(f'Creating crypttab entry: {vol.dev_path}')
-				if root_is_encrypted:
-					luks_handler.create_keyfile(
-						self.target,
-						iter_time=self._disk_encryption.iter_time,
-						pbkdf=self._disk_encryption.pbkdf,
-					)
-				else:
-					luks_handler.create_crypttab_entry(self.target)
-
-			if self._disk_encryption.auto_unlock_root and vol.is_root():
-				self._create_root_keyfile(luks_handler)
+			debug(f'Creating crypttab entry: {dev.dev_path}')
+			if use_keyfile:
+				pbkdf_memory, iter_time = enc.slot_limits(dev)
+				luks_handler.create_keyfile(
+					self.target,
+					pbkdf_memory=pbkdf_memory,
+					iter_time=iter_time,
+					pbkdf=enc.pbkdf,
+				)
+			else:
+				luks_handler.create_crypttab_entry(self.target)
 
 	def _create_root_keyfile(
 		self, luks_handler: Luks2, mapper_name: str = 'root'
