@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 from archinstoo.lib.command import SysCommand
 from archinstoo.lib.exceptions import DiskError, SysCallError
 from archinstoo.lib.models.device import (
-	DiskEncryption,
 	DiskLayoutConfiguration,
 	EncryptionType,
 )
@@ -47,7 +46,6 @@ def close_luks(dev_path: Path | None, mapper_name: str | None) -> None:
 def teardown_layout(
 	target: Path | None,
 	disk_config: DiskLayoutConfiguration,
-	disk_encryption: DiskEncryption,
 	device_handler: DeviceHandler,
 ) -> None:
 	# Order: swapoff, unmount, deactivate VGs, close LUKS. Inner mappers close
@@ -72,20 +70,21 @@ def teardown_layout(
 		for vg in lvm_cfg.vol_groups:
 			device_handler.lvm_vg_deactivate(vg.name)
 
-	match disk_encryption.encryption_type:
+	enc = disk_config.encryption
+	match enc.encryption_type:
 		case EncryptionType.LUKS_ON_LVM:
 			# LUKS sits on top of LVs, close LUKS first,
 			# then deactivate VGs.
-			for vol in disk_encryption.lvm_volumes:
+			for vol in enc.lvm_volumes:
 				close_luks(vol.dev_path, vol.mapper_name)
 			_deactivate_vgs()
 		case EncryptionType.LVM_ON_LUKS:
 			# VGs sit on LUKS PV, deactivate VGs first, then close LUKS.
 			_deactivate_vgs()
-			for part in disk_encryption.partitions:
+			for part in enc.partitions:
 				close_luks(part.dev_path, part.mapper_name)
 		case EncryptionType.LUKS:
-			for part in disk_encryption.partitions:
+			for part in enc.partitions:
 				close_luks(part.dev_path, part.mapper_name)
 		case EncryptionType.NO_ENCRYPTION:
 			_deactivate_vgs()

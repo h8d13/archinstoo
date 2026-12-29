@@ -360,6 +360,11 @@ class DiskLayoutConfiguration:
 
 		return config
 
+	@property
+	def encryption(self) -> DiskEncryption:
+		# what the install steps read: no encryption set is type NO_ENCRYPTION
+		return self.disk_encryption or DiskEncryption()
+
 	def filesystems(self) -> Sequence[PartitionModification | LvmVolume]:
 		# what the target runs on. With LVM that is the volumes alone, the
 		# partitions under them are PVs
@@ -390,7 +395,7 @@ class DiskLayoutConfiguration:
 			packages.extend(LVM_PACKAGES)
 		if self.on_raid():
 			packages.extend(RAID_PACKAGES)
-		if self.disk_encryption and self.disk_encryption.fido2_device:
+		if self.encryption.fido2_device:
 			packages.extend(FIDO2_PACKAGES)
 		return packages
 

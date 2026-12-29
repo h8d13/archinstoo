@@ -5,7 +5,6 @@ from archinstoo.lib.disk.luks import Luks2, unlock_luks2_dev
 from archinstoo.lib.disk.lvm import lvm_import_vg, lvm_vol_change
 from archinstoo.lib.disk.utils import mount, swapon
 from archinstoo.lib.models.device import (
-	DiskEncryption,
 	DiskLayoutConfiguration,
 	EncryptionType,
 	FilesystemType,
@@ -24,11 +23,10 @@ class LayoutMounter:
 		self,
 		target: Path,
 		disk_config: DiskLayoutConfiguration,
-		disk_encryption: DiskEncryption,
 	) -> None:
 		self.target = target
 		self._disk_config = disk_config
-		self._disk_encryption = disk_encryption
+		self._disk_encryption = disk_config.encryption
 		self._fstab_entries: list[str] = []
 
 	def mount(self) -> list[str]:

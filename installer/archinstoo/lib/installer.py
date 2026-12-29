@@ -20,9 +20,7 @@ from archinstoo.lib.kernel.zram import setup_zram
 from archinstoo.lib.localization import configure
 from archinstoo.lib.models.authentication import PrivilegeEscalation
 from archinstoo.lib.models.device import (
-	DiskEncryption,
 	DiskLayoutConfiguration,
-	EncryptionType,
 	FilesystemType,
 	SnapshotType,
 )
@@ -67,9 +65,6 @@ class Installer:
 		self.kernels = kernels or [DEFAULT_KERNEL.value]
 		self._disk_config = disk_config
 
-		self._disk_encryption = disk_config.disk_encryption or DiskEncryption(
-			EncryptionType.NO_ENCRYPTION
-		)
 		self.target: Path = target
 
 		# steps report_outcome names as missed on a clean exit. bootloader is
@@ -147,7 +142,6 @@ class Installer:
 		teardown_layout(
 			self.target,
 			self._disk_config,
-			self._disk_encryption,
 			self.device_handler,
 		)
 		self._layout_teardown_required = False
@@ -160,28 +154,24 @@ class Installer:
 	def mount_ordered_layout(self) -> None:
 		info(
 			f'Mounting ordered layout at {self.target} (encryption: '
-			f'{self._disk_encryption.encryption_type.value})',
+			f'{self._disk_config.encryption.encryption_type.value})',
 			step=True,
 		)
 		self._layout_teardown_required = True
 		self._fstab_entries.extend(
-			LayoutMounter(
-				self.target, self._disk_config, self._disk_encryption
-			).mount()
+			LayoutMounter(self.target, self._disk_config).mount()
 		)
 
 	def generate_key_files(self) -> None:
-		info(
-			'Generating key files for '
-			f'{self._disk_encryption.encryption_type.value}...'
-		)
 		self.initramfs.files.extend(
-			KeyFileGenerator(self.target, self._disk_encryption).generate()
+			KeyFileGenerator(
+				self.target, self._disk_config.encryption
+			).generate()
 		)
 
 	def enroll_fido2(self) -> None:
 		# no-op unless a token was picked for an encrypted layout
-		enroll_fido2(self.target, self._disk_encryption)
+		enroll_fido2(self.target, self._disk_config.encryption)
 
 	def set_mirrors(
 		self, pacman_configuration: PacmanConfiguration, on_target: bool = False
@@ -326,7 +316,6 @@ class Installer:
 		BootloaderInstaller(
 			self,
 			self._disk_config,
-			self._disk_encryption,
 			self._kernel_params,
 			self._zram_enabled,
 		).install(

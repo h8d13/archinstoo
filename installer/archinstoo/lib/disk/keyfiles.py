@@ -8,7 +8,7 @@ from archinstoo.lib.models.device import (
 	DiskEncryption,
 	EncryptionType,
 )
-from archinstoo.lib.output import debug
+from archinstoo.lib.output import debug, info
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -24,13 +24,16 @@ class KeyFileGenerator:
 
 	def generate(self) -> list[str]:
 		# returns the in-target keyfile paths mkinitcpio FILES must embed
-		match self._disk_encryption.encryption_type:
+		enc_type = self._disk_encryption.encryption_type
+		if enc_type is EncryptionType.NO_ENCRYPTION:
+			return []
+
+		info(f'Generating key files for {enc_type.value}...')
+		match enc_type:
 			case EncryptionType.LUKS:
 				self._generate_key_files_partitions()
 			case EncryptionType.LUKS_ON_LVM:
 				self._generate_key_file_lvm_volumes()
-			case EncryptionType.NO_ENCRYPTION:
-				pass
 			case EncryptionType.LVM_ON_LUKS:
 				# LvmOnLuks: the LUKS container holds an LVM PV, root is
 				# a volume inside it. The partition itself isn't "root",

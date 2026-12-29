@@ -21,7 +21,6 @@ from archinstoo.lib.interactions.general_conf import (
 )
 from archinstoo.lib.models.device import (
 	DiskLayoutType,
-	EncryptionType,
 )
 from archinstoo.lib.models.users import User
 from archinstoo.lib.network.network_handler import install_network_config
@@ -84,12 +83,7 @@ def perform_installation(
 		# checks services (ntp, keyring sync)
 		installation.sanity_check()
 
-		if (
-			disk_config.config_type != DiskLayoutType.Pre_mount
-			and disk_config.disk_encryption
-			and disk_config.disk_encryption.encryption_type
-			!= EncryptionType.NO_ENCRYPTION
-		):
+		if disk_config.config_type != DiskLayoutType.Pre_mount:
 			# generate encryption key files for the mounted luks devices
 			installation.generate_key_files()
 

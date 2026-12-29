@@ -20,7 +20,6 @@ from archinstoo.lib.exceptions import (
 from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.device import (
-	DiskEncryption,
 	EncryptionType,
 	LvmVolume,
 	PartitionModification,
@@ -79,7 +78,6 @@ class BootloaderInstaller:
 		self,
 		installation: Installer,
 		disk_config: DiskLayoutConfiguration,
-		disk_encryption: DiskEncryption,
 		kernel_params: list[str],
 		zram_enabled: bool,
 	) -> None:
@@ -89,7 +87,7 @@ class BootloaderInstaller:
 		self.arch_chroot = installation.arch_chroot
 		self.mkinitcpio = installation.mkinitcpio
 		self._disk_config = disk_config
-		self._enc = disk_encryption
+		self._enc = disk_config.encryption
 		# extra cmdline entries collected during the install (resume=), plus
 		# quiet/console= added by install(); a copy, the
 		# install's list stays put
