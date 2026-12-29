@@ -317,6 +317,9 @@ class Installer:
 	def lock_root_account(self) -> bool:
 		return accounts.lock_root_account(self)
 
+	def add_to_group(self, group: str, usernames: list[str]) -> None:
+		accounts.add_to_group(self, group, usernames)
+
 	def chown_tree(self, username: str, path: str) -> None:
 		chroot.chown_tree(self, username, path)
 
