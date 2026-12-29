@@ -54,7 +54,6 @@ disk_config = DiskLayoutConfiguration(
 Installer(
 	Path('/'),
 	disk_config,
-	kernels=[],
 	handler=SimpleNamespace(args=Arguments(), config=ArchConfig()),
 )
 """
