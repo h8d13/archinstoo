@@ -135,7 +135,17 @@ def select_sysctl(preset: SysctlConfiguration | None = None) -> SysctlConfigurat
 		)
 		optimized = prompt_yes_no(opt_prompt, preset.optimized, default=False)
 		if optimized is None:
-			optimized = preset.optimized
+			return preset
+
+		custom = prompt_yes_no(
+			'Add or edit custom entries?\n',
+			bool(preset.entries),
+			default=False,
+		)
+		if custom is None:
+			return preset
+		if not custom:
+			return SysctlConfiguration(optimized=optimized)
 
 		# custom entries only: the defaults live in their own drop-in
 		edited = edit_content(
