@@ -1,3 +1,4 @@
+import textwrap
 from typing import assert_never
 
 from archinstoo.lib.models.kernel import DEFAULT_KERNEL, Kernel, kernel_names_error
@@ -79,6 +80,17 @@ def _prompt_kernel_names() -> list[str]:
 		)
 
 	return []
+
+
+def select_kernel_headers(preset: bool) -> bool:
+	header = textwrap.dedent("""\
+		Install kernel headers?
+
+		Useful for building out-of-tree drivers or DKMS modules,
+		especially for non-standard kernel variants.
+	""")
+	choice = prompt_yes_no(header, preset)
+	return preset if choice is None else choice
 
 
 def select_swap(preset: SwapConfiguration | None = None) -> SwapConfiguration:

@@ -1,14 +1,17 @@
-import textwrap
 from typing import TYPE_CHECKING
 
 from archinstoo.lib.args import ArchConfig
 from archinstoo.lib.bootloader.bootloader_menu import BootloaderMenu
 from archinstoo.lib.interactions.system_conf import select_firmware
-from archinstoo.lib.kernel.selectors import select_kernel, select_swap, select_sysctl
+from archinstoo.lib.kernel.selectors import (
+	select_kernel,
+	select_kernel_headers,
+	select_swap,
+	select_sysctl,
+)
 from archinstoo.lib.menu.abstract_menu import AbstractSubMenu
 from archinstoo.lib.models.bootloader import BootloaderConfiguration
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
-from archinstoo.lib.tui.prompts import prompt_yes_no
 
 if TYPE_CHECKING:
 	from archinstoo.lib.models.firmware import FirmwareConfiguration
@@ -152,14 +155,3 @@ class SystemMenu(AbstractSubMenu[ArchConfig]):
 				output += f'  ... +{len(entries) - 5} more'
 			return output
 		return None
-
-
-def select_kernel_headers(preset: bool) -> bool:
-	header = textwrap.dedent("""\
-		Install kernel headers?
-
-		Useful for building out-of-tree drivers or DKMS modules,
-		especially for non-standard kernel variants.
-	""")
-	choice = prompt_yes_no(header, preset)
-	return preset if choice is None else choice
