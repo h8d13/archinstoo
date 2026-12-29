@@ -87,9 +87,70 @@ def _errors(
 	)
 
 
-def test_systemd_xbootldr_accepted() -> None:
-	# row I: the only layout that legitimately gets --boot-path
-	assert _errors(Bootloader.Systemd, [ESP_EFI, BOOT_XBOOTLDR, ROOT_BTRFS]) == []
+@pytest.mark.parametrize(
+	('bootloader', 'parts', 'uki'),
+	[
+		# row I: the only layout that legitimately gets --boot-path
+		(Bootloader.Systemd, [ESP_EFI, BOOT_XBOOTLDR, ROOT_BTRFS], False),
+		# row J: a UKI is self-contained on the ESP, bootctl is never told
+		# about the boot partition, so the XBOOTLDR rule does not apply
+		(Bootloader.Systemd, [ESP_EFI, BOOT_FLAGGED, ROOT_BTRFS], True),
+		# the UKI is written to the ESP, firmware never touches /boot
+		(Bootloader.Efistub, [ESP_EFI, BOOT_EXT4, ROOT_BTRFS], True),
+		# row O: kernels land on the FAT ESP, which is all limine can read
+		(Bootloader.Limine, [ESP_BOOT, ROOT_BTRFS], False),
+		# row M
+		(Bootloader.Limine, [ESP_EFI, BOOT_XBOOTLDR, ROOT_BTRFS], False),
+		(Bootloader.Limine, [ESP_EFI, ROOT_BTRFS], True),
+		# rows A/D/E: grub reads btrfs, so /boot staying in @ is fine
+		(Bootloader.Grub, [ESP_EFI, ROOT_BTRFS], False),
+	],
+)
+def test_uefi_layout_accepted(
+	bootloader: Bootloader, parts: list[PartitionModification], uki: bool
+) -> None:
+	assert _errors(bootloader, parts, uki=uki) == []
+
+
+@pytest.mark.parametrize(
+	('bootloader', 'parts', 'error'),
+	[
+		# row K: BOOT sets the ESP type GUID, bootctl demands XBOOTLDR and
+		# the install dies after pacstrap
+		(
+			Bootloader.Systemd,
+			[ESP_EFI, BOOT_FLAGGED, ROOT_BTRFS],
+			'separate /boot for systemd-boot must be marked XBOOTLDR',
+		),
+		(
+			Bootloader.Systemd,
+			[ESP_EFI, BOOT_EXT4, ROOT_BTRFS],
+			'systemd-boot requires a FAT /boot partition',
+		),
+		(
+			Bootloader.Systemd,
+			[ESP_EFI, ROOT_BTRFS],
+			'ESP at /efi requires UKI or a separate XBOOTLDR /boot',
+		),
+		# firmware loads vmlinuz straight from /boot and only reads FAT
+		(
+			Bootloader.Efistub,
+			[ESP_EFI, BOOT_EXT4, ROOT_BTRFS],
+			'Efistub does not support booting with a non-FAT boot',
+		),
+		# row P: nothing at /boot means the kernels are on btrfs and limine
+		# panics at first boot. The previous condition could never fire.
+		(
+			Bootloader.Limine,
+			[ESP_EFI, ROOT_BTRFS],
+			'Limine requires kernels on a FAT partition',
+		),
+	],
+)
+def test_uefi_layout_rejected(
+	bootloader: Bootloader, parts: list[PartitionModification], error: str
+) -> None:
+	assert any(error in e for e in _errors(bootloader, parts))
 
 
 def test_lvm_root_volume_accepted() -> None:
@@ -125,94 +186,20 @@ def test_lvm_root_volume_accepted() -> None:
 	)
 
 
-def test_systemd_boot_flagged_rejected() -> None:
-	# row K: BOOT sets the ESP type GUID, bootctl demands XBOOTLDR and the
-	# install dies after pacstrap
-	errors = _errors(Bootloader.Systemd, [ESP_EFI, BOOT_FLAGGED, ROOT_BTRFS])
-	assert 'A separate /boot for systemd-boot must be marked XBOOTLDR' in errors
-
-
-def test_systemd_boot_flagged_allowed_under_uki() -> None:
-	# row J: a UKI is self-contained on the ESP, bootctl is never told about
-	# the boot partition, so the XBOOTLDR rule does not apply
-	assert (
-		_errors(
-			Bootloader.Systemd,
-			[ESP_EFI, BOOT_FLAGGED, ROOT_BTRFS],
-			uki=True,
-		)
-		== []
-	)
-
-
-def test_systemd_non_fat_xbootldr_rejected() -> None:
-	errors = _errors(Bootloader.Systemd, [ESP_EFI, BOOT_EXT4, ROOT_BTRFS])
-	assert 'systemd-boot requires a FAT /boot partition' in errors
-
-
-def test_systemd_esp_at_efi_without_boot_needs_uki() -> None:
-	errors = _errors(Bootloader.Systemd, [ESP_EFI, ROOT_BTRFS])
-	assert (
-		'systemd-boot with ESP at /efi requires UKI or a separate '
-		'XBOOTLDR /boot partition' in errors
-	)
-
-
-def test_efistub_non_fat_boot_rejected() -> None:
-	# firmware loads vmlinuz straight from /boot and only reads FAT
-	errors = _errors(Bootloader.Efistub, [ESP_EFI, BOOT_EXT4, ROOT_BTRFS])
-	assert (
-		'Efistub does not support booting with a non-FAT boot partition'
-		in errors
-	)
-
-
-def test_efistub_non_fat_boot_allowed_under_uki() -> None:
-	# the UKI is written to the ESP, firmware never touches /boot
-	assert (
-		_errors(Bootloader.Efistub, [ESP_EFI, BOOT_EXT4, ROOT_BTRFS], uki=True)
-		== []
-	)
-
-
-def test_limine_esp_at_boot_accepted() -> None:
-	# row O: kernels land on the FAT ESP, which is all limine can read
-	assert _errors(Bootloader.Limine, [ESP_BOOT, ROOT_BTRFS]) == []
-
-
-def test_limine_separate_fat_boot_accepted() -> None:
-	# row M
-	assert _errors(Bootloader.Limine, [ESP_EFI, BOOT_XBOOTLDR, ROOT_BTRFS]) == []
-
-
-def test_limine_esp_at_efi_rejected() -> None:
-	# row P: nothing at /boot means the kernels are on btrfs and limine
-	# panics at first boot. The previous condition could never fire.
-	errors = _errors(Bootloader.Limine, [ESP_EFI, ROOT_BTRFS])
-	assert any('Limine requires kernels on a FAT partition' in e for e in errors)
-
-
-def test_limine_esp_at_efi_allowed_under_uki() -> None:
-	assert _errors(Bootloader.Limine, [ESP_EFI, ROOT_BTRFS], uki=True) == []
-
-
-def test_grub_esp_at_efi_accepted() -> None:
-	# rows A/D/E: grub reads btrfs, so /boot staying in @ is fine
-	assert _errors(Bootloader.Grub, [ESP_EFI, ROOT_BTRFS]) == []
-
-
 # table-vs-firmware pre-flight: these used to surface as a parted
 # exception mid-partitioning, after the wipe had started
 
 BIOS_GRUB_PART = _part(None, '/dev/vda1', None, [PartitionFlag.BIOS_GRUB])
 BOOT_EXT4_BIOS = _part('/boot', '/dev/vda2', FilesystemType.EXT4, [PartitionFlag.BOOT])
+BOOT_FAT_BIOS = _part('/boot', '/dev/vda2', FilesystemType.FAT32, [PartitionFlag.BOOT])
 ROOT_EXT4 = _part('/', '/dev/vda3', FilesystemType.EXT4, [])
+SWAP = _part(None, '/dev/vda4', FilesystemType.LINUX_SWAP, [])
 
 
 def _bios_errors(
+	bootloader: Bootloader,
 	parts: list[PartitionModification],
 	table: PartitionTable | None,
-	bootloader: Bootloader = Bootloader.Grub,
 ) -> list[str]:
 	disk_config = DiskLayoutConfiguration(
 		config_type=DiskLayoutType.Manual,
@@ -230,85 +217,77 @@ def _bios_errors(
 	)
 
 
-def test_bios_grub_flag_on_msdos_rejected() -> None:
-	errors = _bios_errors(
-		[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4], PartitionTable.MBR
-	)
-	assert (
-		'bios_grub flag requires a GPT partition table (msdos label selected)'
-		in errors
-	)
+@pytest.mark.parametrize(
+	('bootloader', 'parts', 'table'),
+	[
+		(
+			Bootloader.Grub,
+			[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4],
+			PartitionTable.GPT,
+		),
+		(Bootloader.Limine, [BOOT_FAT_BIOS, ROOT_EXT4], PartitionTable.MBR),
+		(Bootloader.Grub, [BOOT_EXT4_BIOS, ROOT_EXT4], PartitionTable.MBR),
+		# the three partition limit is msdos only
+		(
+			Bootloader.Grub,
+			[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4, SWAP],
+			PartitionTable.GPT,
+		),
+	],
+)
+def test_bios_layout_accepted(
+	bootloader: Bootloader,
+	parts: list[PartitionModification],
+	table: PartitionTable,
+) -> None:
+	assert _bios_errors(bootloader, parts, table) == []
 
 
-def test_bios_grub_flag_on_host_default_mbr_rejected() -> None:
-	# no explicit table: BIOS host defaults to msdos, same parted crash
-	errors = _bios_errors([BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4], None)
-	assert (
-		'bios_grub flag requires a GPT partition table (msdos label selected)'
-		in errors
-	)
-
-
-def test_bios_gpt_grub_without_bios_grub_rejected() -> None:
-	errors = _bios_errors([BOOT_EXT4_BIOS, ROOT_EXT4], PartitionTable.GPT)
-	assert 'BIOS boot from a GPT disk needs a 1MiB bios_grub partition' in errors
-
-
-def test_bios_gpt_grub_with_bios_grub_accepted() -> None:
-	assert (
-		_bios_errors(
-			[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4], PartitionTable.GPT
-		)
-		== []
-	)
-
-
-def test_bios_gpt_limine_without_bios_grub_rejected() -> None:
-	# limine 12.x fails this at bios-install, a whole install too late
-	boot_fat = _part(
-		'/boot', '/dev/vda2', FilesystemType.FAT32, [PartitionFlag.BOOT]
-	)
-	errors = _bios_errors(
-		[boot_fat, ROOT_EXT4], PartitionTable.GPT, Bootloader.Limine
-	)
-	assert 'BIOS boot from a GPT disk needs a 1MiB bios_grub partition' in errors
-
-
-def test_bios_mbr_limine_accepted() -> None:
-	boot_fat = _part(
-		'/boot', '/dev/vda1', FilesystemType.FAT32, [PartitionFlag.BOOT]
-	)
-	assert (
-		_bios_errors(
-			[boot_fat, ROOT_EXT4], PartitionTable.MBR, Bootloader.Limine
-		)
-		== []
-	)
-
-
-def test_bios_mbr_grub_accepted() -> None:
-	assert _bios_errors([BOOT_EXT4_BIOS, ROOT_EXT4], PartitionTable.MBR) == []
-
-
-def test_mbr_partition_count_rejected_preflight() -> None:
-	# was only caught in device_handler.partition() after the wipe started
-	swap_part = _part(None, '/dev/vda4', FilesystemType.LINUX_SWAP, [])
-	errors = _bios_errors(
-		[BOOT_EXT4_BIOS, ROOT_EXT4, ROOT_EXT4, swap_part], PartitionTable.MBR
-	)
-	assert (
-		'Too many partitions on disk, MBR disks can only have 3 '
-		'primary partitions' in errors
-	)
-
-
-def test_gpt_partition_count_unrestricted() -> None:
-	swap_part = _part(None, '/dev/vda5', FilesystemType.LINUX_SWAP, [])
-	errors = _bios_errors(
-		[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4, swap_part],
-		PartitionTable.GPT,
-	)
-	assert errors == []
+@pytest.mark.parametrize(
+	('bootloader', 'parts', 'table', 'error'),
+	[
+		(
+			Bootloader.Grub,
+			[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4],
+			PartitionTable.MBR,
+			'bios_grub flag requires a GPT partition table',
+		),
+		# no explicit table: BIOS host defaults to msdos, same parted crash
+		(
+			Bootloader.Grub,
+			[BIOS_GRUB_PART, BOOT_EXT4_BIOS, ROOT_EXT4],
+			None,
+			'bios_grub flag requires a GPT partition table',
+		),
+		(
+			Bootloader.Grub,
+			[BOOT_EXT4_BIOS, ROOT_EXT4],
+			PartitionTable.GPT,
+			'needs a 1MiB bios_grub partition',
+		),
+		# limine 12.x fails this at bios-install, a whole install too late
+		(
+			Bootloader.Limine,
+			[BOOT_FAT_BIOS, ROOT_EXT4],
+			PartitionTable.GPT,
+			'needs a 1MiB bios_grub partition',
+		),
+		# was only caught in device_handler.partition() after the wipe started
+		(
+			Bootloader.Grub,
+			[BOOT_EXT4_BIOS, ROOT_EXT4, ROOT_EXT4, SWAP],
+			PartitionTable.MBR,
+			'MBR disks can only have 3 primary partitions',
+		),
+	],
+)
+def test_bios_layout_rejected(
+	bootloader: Bootloader,
+	parts: list[PartitionModification],
+	table: PartitionTable | None,
+	error: str,
+) -> None:
+	assert any(error in e for e in _bios_errors(bootloader, parts, table))
 
 
 @pytest.mark.parametrize(
