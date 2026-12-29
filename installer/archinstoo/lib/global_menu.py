@@ -124,7 +124,7 @@ class GlobalMenu(AbstractMenu[None]):
 				value_validator=self._validate_disk_config,
 			),
 			MenuItem(
-				text='Authentication',
+				text='Auth config',
 				action=self._select_authentication,
 				preview_action=self._prev_authentication,
 				key='auth_config',

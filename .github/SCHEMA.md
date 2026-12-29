@@ -2,7 +2,7 @@
 
 ## Menu items
 
-- `Disk config` & `Authentication` => Assumed to **not be resumed**
+- `Disk config` & `Auth config` => Assumed to **not be resumed**
 
 Disk is self-explanatory and kinda risky always.
 *Multi-disk was removed because adding disks later on is trivial*
