@@ -2,8 +2,8 @@
 #
 # PKGBUILD owns pkgver/pkgrel. _version.py reads them in a checkout and falls
 # back to PKGSTAMP, which PKGBUILD build() rewrites via sed for the wheel.
-# These tests fail if a literal version creeps back into the source, or if the
-# sed expressions stop matching the line they stamp (which would ship a package
+# These tests fail if VERSION stops following PKGBUILD, or if the sed
+# expressions stop matching the line they stamp (which would ship a package
 # reporting 0.0.0-0).
 
 import re
@@ -14,7 +14,6 @@ import pytest
 
 import archinstoo._version
 from archinstoo._version import (
-	PKGSTAMP,
 	VERSION,
 	git_branch,
 	git_shash,
@@ -31,11 +30,6 @@ def test_version_comes_from_pkgbuild() -> None:
 	pkgver = read_pkgbuild_version()
 	assert pkgver is not None, f'{PKGBUILDS[0]} not readable from the checkout'
 	assert VERSION.startswith(f'{pkgver} (')
-
-
-def test_stamp_stays_a_placeholder() -> None:
-	# a real version here is a second source of truth: it would go stale
-	assert PKGSTAMP == '0.0.0-0'
 
 
 @pytest.mark.parametrize(

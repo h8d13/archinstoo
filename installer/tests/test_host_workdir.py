@@ -64,6 +64,12 @@ def test_edits_land_in_the_copy(host: Path) -> None:
 
 	assert (host / PACMAN_CONF.name).read_text() == _HOST_CONF.format(d=host)
 	assert (host / MIRRORLIST.name).read_text() == 'Server = https://host/$repo\n'
+	# taken once: a later read sees the edit
+	assert live(PACMAN_CONF).read_text() == 'edited\n'
+
+	db = live(PACMAN_DB)
+	assert db.parent == workdir()
+	assert db.is_dir()
 
 
 def test_only_the_arch_mirrorlist_include_moves(host: Path) -> None:
@@ -79,20 +85,9 @@ def test_only_the_arch_mirrorlist_include_moves(host: Path) -> None:
 	assert mirrorlist.read_text() == 'Server = https://host/$repo\n'
 
 
-def test_copy_is_taken_once(host: Path) -> None:
-	live(PACMAN_CONF).write_text('edited\n')
-	assert live(PACMAN_CONF).read_text() == 'edited\n'
-
-
 def test_iso_edits_etc(host: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 	monkeypatch.setattr(Host, 'running_from_arch_host', staticmethod(lambda: False))
 	assert live(PACMAN_CONF) == PACMAN_CONF
-
-
-def test_sync_db_is_the_runs(host: Path) -> None:
-	db = live(PACMAN_DB)
-	assert db.parent == workdir()
-	assert db.is_dir()
 
 
 def test_host_keyring_is_never_reset(
