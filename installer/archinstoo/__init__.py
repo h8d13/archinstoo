@@ -75,7 +75,7 @@ from typing import TYPE_CHECKING
 from . import deps
 from ._version import GITSTAT, PKGVER, VERSION
 from .lib import output
-from .lib.checkpoints import clean_cache, clean_logs
+from .lib.clean import clean_cache, clean_logs
 from .lib.cli import (
 	NO_DISK_SCRIPTS,
 	ROOTLESS_SCRIPTS,

@@ -130,7 +130,7 @@ set `ProfileType` (`ServerType` / `DesktopEnv` / `WindowMgr`). Contract
   after `install_profile_config` in guided/packages; not minimal.
 - `provision(install_session, users)`: per-user wiring that needs the user
   list (e.g. docker/wayland add each user to a group,
-  `accounts.add_to_group`). Runs right after `post_install` in
+  `install_session.add_to_group`). Runs right after `post_install` in
   guided/packages. Guided uses the configured users; packages uses the
   sudo/doas invoking user (`Host.invoking_username()` in utils/host.py:
   it targets the running system).
@@ -211,10 +211,9 @@ Edit the module, keep the entry, unless reordering.
 
 `Installer.__exit__` on a clean exit syncs log + config into the target
 (`sync_artifacts`, guided also calls it before reboot) and runs
-`report_outcome` over `_helper_flags`: `base` is set by
-`minimal_installation()`, a flag still `False` is reported as a step not
-reached. Scripts that never run it claim it with `set_helper_flag('base',
-True)` (packages targets `/`, format stops after mount).
+`report_outcome`, which warns when `base_done` is still `False`.
+`minimal_installation()` sets it, scripts that never run that set it
+themselves (packages targets `/`, format stops after mount).
 
 | Step | Lives in |
 |---|---|

@@ -16,7 +16,15 @@ Historical changes/commits before I went rogue:
 		- user creation and snapshot setup are classes:
 		  `UserCreator`, `SnapshotInstaller`
 		- the mirrorlist handling moves from the menus in
-		  `pm/mirrors.py` to `pm/mirrorlist.py`
+		  `pm/mirrors.py` to `pm/mirrorlist.py`, what is left is
+		  `pm/pacman_menu.py` (`PMenu` is `PacmanMenu`)
+		- the `--clean` helpers move to `lib/clean.py`
+	- Custom scripts: `set_helper_flag('base', True)` is now
+	  `base_done = True`
+	- Custom profiles: `install_session.add_to_group()`, the function in
+	  `accounts` still works
+	- Sudo rights for usernames with a dot (#352), sudo skipped
+	  their rule file
 
 ## 0.1.19-0
 

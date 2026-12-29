@@ -5,7 +5,6 @@ from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
 
-from archinstoo.lib.authentication.accounts import add_to_group
 from archinstoo.lib.models.graphics import GfxDriver, GfxPackage, dkms_packages
 from archinstoo.lib.models.profile import (
 	GreeterType,
@@ -271,7 +270,7 @@ class ProfileHandler:
 		}:
 			# their compositor (cage, sway) runs as the greeter user; only
 			# seatd has the group, logind needs none
-			add_to_group(install_session, 'seat', ['greeter'])
+			install_session.add_to_group('seat', ['greeter'])
 
 	def install_gfx_driver(
 		self,

@@ -5,7 +5,7 @@
 import pytest
 
 from archinstoo.lib.models.mirrors import CustomRepository, SignCheck, SignOption
-from archinstoo.lib.pm.mirrors import CustomMirrorRepositoriesList
+from archinstoo.lib.pm.pacman_menu import CustomMirrorRepositoriesList
 
 
 def _repo(name: str, priority: bool = False) -> CustomRepository:

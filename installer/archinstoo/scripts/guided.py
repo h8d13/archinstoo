@@ -105,7 +105,7 @@ def perform_installation(
 			installation.configure_system(
 				config.hostname, locale_config, config.timezone
 			)
-			installation.set_helper_flag('base', True)
+			installation.base_done = True
 		else:
 			installation.minimal_installation(
 				mkinitcpio=run_mkinitcpio,

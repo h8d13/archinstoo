@@ -11,7 +11,6 @@ from archinstoo.lib.installer import Installer
 from archinstoo.lib.models.localization import LocaleConfiguration
 from archinstoo.lib.models.profile import GreeterType
 from archinstoo.lib.models.users import User
-from archinstoo.lib.profile import profiles_handler
 from archinstoo.lib.profile.profiles_handler import ProfileHandler
 
 if TYPE_CHECKING:
@@ -86,16 +85,15 @@ def test_nwg_hello_runs_under_sway(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 	groups: list[tuple[str, list[str]]] = []
+	session = _session(tmp_path, monkeypatch)
 	monkeypatch.setattr(
-		profiles_handler,
+		session,
 		'add_to_group',
-		lambda _session, group, users: groups.append((group, users)),
+		lambda group, users: groups.append((group, users)),
 	)
 	(tmp_path / 'etc/greetd').mkdir(parents=True)
 
-	ProfileHandler().install_greeter(
-		_session(tmp_path, monkeypatch), GreeterType.NwgHello
-	)
+	ProfileHandler().install_greeter(session, GreeterType.NwgHello)
 
 	config = (tmp_path / 'etc/greetd/config.toml').read_text()
 	assert 'command = "sway -c /etc/nwg-hello/sway-config"' in config

@@ -1,6 +1,5 @@
 from typing import TYPE_CHECKING, override
 
-from archinstoo.lib.authentication.accounts import add_to_group
 from archinstoo.lib.models.profile import (
 	DisplayServer,
 	GreeterType,
@@ -34,8 +33,7 @@ class WaylandProfile(Profile):
 	def provision(self, install_session: Installer, users: list[User]) -> None:
 		# compositors need seat membership to reach /run/seatd.sock (DRM/input)
 		if self.uses_seatd:
-			add_to_group(
-				install_session,
+			install_session.add_to_group(
 				'seat',
 				[user.username for user in users],
 			)

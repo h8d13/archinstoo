@@ -57,7 +57,7 @@ def perform_installation(
 		handler=handler,
 	) as installation:
 		# base is already there, we're on a running system
-		installation.set_helper_flag('base', True)
+		installation.base_done = True
 
 		# Applications
 		if app_config := config.app_config:
