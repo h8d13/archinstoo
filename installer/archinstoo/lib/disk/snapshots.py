@@ -11,8 +11,6 @@ from archinstoo.lib.models.device import GRUB_SNAPSHOT_PACKAGES, SnapshotType
 from archinstoo.lib.output import debug, info
 
 if TYPE_CHECKING:
-	from pathlib import Path
-
 	from archinstoo.lib.installer import Installer
 
 _BOOT_HOOK = '50-archinstoo-boot'
@@ -59,15 +57,38 @@ _BOOT_HOOK_SCRIPT = textwrap.dedent(
 )
 
 
-def setup_btrfs_snapshot(
-	installation: Installer,
-	snapshot_type: SnapshotType,
-	bootloader: Bootloader | None = None,
-	rollback: bool = False,
-) -> None:
-	if snapshot_type == SnapshotType.Snapper:
+class SnapshotInstaller:
+	# One per setup_btrfs_snapshot() call, before the bootloader and genfstab:
+	# grub-mkconfig and findmnt pick up what it leaves
+	def __init__(
+		self,
+		installation: Installer,
+		snapshot_type: SnapshotType,
+		bootloader: Bootloader | None,
+		rollback: bool,
+	) -> None:
+		self.target = installation.target
+		self._installation = installation
+		self._type = snapshot_type
+		self._bootloader = bootloader
+		self._rollback = rollback
+
+	def install(self) -> None:
+		match self._type:
+			case SnapshotType.Snapper:
+				self._setup_snapper()
+			case SnapshotType.Timeshift:
+				self._setup_timeshift()
+
+		if self._bootloader == Bootloader.Grub:
+			debug('Setting up grub integration for either')
+			self._installation.pacman.strap(GRUB_SNAPSHOT_PACKAGES)
+			self._configure_grub_btrfsd()
+			self._installation.enable_service('grub-btrfsd')
+
+	def _setup_snapper(self) -> None:
 		debug('Setting up Btrfs snapper')
-		installation.pacman.strap(snapshot_type.packages)
+		self._installation.pacman.strap(self._type.packages)
 
 		snapper: dict[str, str] = {
 			'root': '/',
@@ -79,9 +100,7 @@ def setup_btrfs_snapshot(
 			# errors if one exists (e.g. a manual layout that pre-created
 			# it); skip rather than abort the whole install
 			if (
-				installation.target
-				/ mountpoint.lstrip('/')
-				/ '.snapshots'
+				self.target / mountpoint.lstrip('/') / '.snapshots'
 			).exists():
 				info(
 					'snapper: .snapshots already present at '
@@ -90,7 +109,7 @@ def setup_btrfs_snapshot(
 				continue
 
 			command = [
-				*chroot_prefix(installation.target),
+				*chroot_prefix(self.target),
 				'snapper',
 				'--no-dbus',
 				'-c',
@@ -106,86 +125,80 @@ def setup_btrfs_snapshot(
 					f'Could not setup Btrfs snapper: {err}'
 				) from err
 
-		installation.enable_service('snapper-timeline.timer')
-		installation.enable_service('snapper-cleanup.timer')
+		self._installation.enable_service('snapper-timeline.timer')
+		self._installation.enable_service('snapper-cleanup.timer')
 
-		if rollback:
-			_setup_snapper_rollback(installation.target)
+		if self._rollback:
+			self._setup_snapper_rollback()
 
-	elif snapshot_type == SnapshotType.Timeshift:
+	def _setup_timeshift(self) -> None:
 		debug('Setting up Btrfs timeshift')
 
-		installation.pacman.strap(snapshot_type.packages)
-		installation.enable_service('cronie')
+		self._installation.pacman.strap(self._type.packages)
+		self._installation.enable_service('cronie')
 		# timeshift restores by swapping @ and keeps it pinned, so only the
 		# boot files need to follow, whichever loader reads them
-		_write_boot_hook(installation.target, 'etc/timeshift/restore-hooks.d')
+		self._write_boot_hook('etc/timeshift/restore-hooks.d')
 
-	if bootloader and bootloader == Bootloader.Grub:
-		debug('Setting up grub integration for either')
-		installation.pacman.strap(GRUB_SNAPSHOT_PACKAGES)
-		_configure_grub_btrfsd(installation.target, snapshot_type)
-		installation.enable_service('grub-btrfsd')
+	def _setup_snapper_rollback(self) -> None:
+		debug('Setting up snapper rollback')
 
+		# the default subvolume is what boots once nothing pins the root
+		SysCommand(['btrfs', 'subvolume', 'set-default', str(self.target)])
 
-def _setup_snapper_rollback(target: Path) -> None:
-	debug('Setting up snapper rollback')
+		# create-config nests .snapshots inside the root subvolume, and a
+		# snapshot leaves nested subvolumes out: booted into one, /.snapshots
+		# is empty.
+		# Mounted before genfstab, as @swap is, so its entry comes from findmnt.
+		# A layout's own (@snapshots at /.snapshots) is mounted there already,
+		# and create-config skipped: there is no nested one to mount
+		snapshots = self.target / '.snapshots'
+		if not is_mounted(snapshots):
+			root = mounted_at(self.target)
+			SysCommand(
+				[
+					'mount',
+					'-o',
+					f'subvol={root["fsroot"]}/.snapshots',
+					f'UUID={root["uuid"]}',
+					str(snapshots),
+				]
+			)
 
-	# the default subvolume is what boots once nothing pins the root
-	SysCommand(['btrfs', 'subvolume', 'set-default', str(target)])
+		self._write_boot_hook('usr/lib/snapper/plugins')
 
-	# create-config nests .snapshots inside the root subvolume, and a snapshot
-	# leaves nested subvolumes out: booted into one, /.snapshots is empty.
-	# Mounted before genfstab, as @swap is, so its entry comes from findmnt.
-	# A layout's own (@snapshots at /.snapshots) is mounted there already, and
-	# create-config skipped: there is no nested one to mount
-	snapshots = target / '.snapshots'
-	if not is_mounted(snapshots):
-		root = mounted_at(target)
-		SysCommand(
-			[
-				'mount',
-				'-o',
-				f'subvol={root["fsroot"]}/.snapshots',
-				f'UUID={root["uuid"]}',
-				str(snapshots),
-			]
+	def _write_boot_hook(self, directory: str) -> None:
+		hook = self.target / directory / _BOOT_HOOK
+		hook.parent.mkdir(parents=True, exist_ok=True)
+		hook.write_text(_BOOT_HOOK_SCRIPT)
+		hook.chmod(0o755)
+
+	def _configure_grub_btrfsd(self) -> None:
+		snapshot_path = (
+			'--timeshift-auto'
+			if self._type == SnapshotType.Timeshift
+			else '/.snapshots'
 		)
 
-	_write_boot_hook(target, 'usr/lib/snapper/plugins')
+		debug(
+			f'Configuring grub-btrfsd service for {self._type} '
+			f'at {snapshot_path}'
+		)
 
+		# Works for either snapper or ts just adapting default paths above
+		# https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#id-1.14.3
+		systemd_dir = self.target / 'etc/systemd/system/grub-btrfsd.service.d'
+		systemd_dir.mkdir(parents=True, exist_ok=True)
 
-def _write_boot_hook(target: Path, directory: str) -> None:
-	hook = target / directory / _BOOT_HOOK
-	hook.parent.mkdir(parents=True, exist_ok=True)
-	hook.write_text(_BOOT_HOOK_SCRIPT)
-	hook.chmod(0o755)
+		override_conf = systemd_dir / 'override.conf'
 
+		config_content = textwrap.dedent(
+			"""
+			[Service]
+			ExecStart=
+			ExecStart=/usr/bin/grub-btrfsd --syslog {snapshot_path}
+			"""
+		).format(snapshot_path=snapshot_path)
 
-def _configure_grub_btrfsd(target: Path, snapshot_type: SnapshotType) -> None:
-	if snapshot_type == SnapshotType.Timeshift:
-		snapshot_path = '--timeshift-auto'
-	elif snapshot_type == SnapshotType.Snapper:
-		snapshot_path = '/.snapshots'
-	else:
-		raise ValueError('Unsupported snapshot type')
-
-	debug(f'Configuring grub-btrfsd service for {snapshot_type} at {snapshot_path}')
-
-	# Works for either snapper or ts just adapting default paths above
-	# https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#id-1.14.3
-	systemd_dir = target / 'etc/systemd/system/grub-btrfsd.service.d'
-	systemd_dir.mkdir(parents=True, exist_ok=True)
-
-	override_conf = systemd_dir / 'override.conf'
-
-	config_content = textwrap.dedent(
-		"""
-		[Service]
-		ExecStart=
-		ExecStart=/usr/bin/grub-btrfsd --syslog {snapshot_path}
-		"""
-	).format(snapshot_path=snapshot_path)
-
-	override_conf.write_text(config_content)
-	override_conf.chmod(0o644)
+		override_conf.write_text(config_content)
+		override_conf.chmod(0o644)

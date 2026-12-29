@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Self
 from archinstoo.lib import checkpoints, chroot, host_services, sysconfig, systemd
 from archinstoo.lib.authentication import accounts
 from archinstoo.lib.bootloader.install import BootloaderInstaller
-from archinstoo.lib.disk import snapshots
 from archinstoo.lib.disk.cleanup import teardown_layout
 from archinstoo.lib.disk.cryptenroll import enroll_fido2
 from archinstoo.lib.disk.device_handler import DeviceHandler
@@ -12,6 +11,7 @@ from archinstoo.lib.disk.fstab import write_fstab
 from archinstoo.lib.disk.keyfiles import KeyFileGenerator
 from archinstoo.lib.disk.mdadm import write_mdadm_conf
 from archinstoo.lib.disk.mount import LayoutMounter
+from archinstoo.lib.disk.snapshots import SnapshotInstaller
 from archinstoo.lib.exceptions import DiskError, SysCallError
 from archinstoo.lib.kernel.initramfs import Initramfs
 from archinstoo.lib.kernel.swap import setup_swapfile
@@ -274,12 +274,12 @@ class Installer:
 	def setup_btrfs_snapshot(self, bootloader: Bootloader | None = None) -> None:
 		# no-op unless the layout has a snapshot tool picked
 		if snapshot_type := self._disk_config.btrfs_snapshot_type():
-			snapshots.setup_btrfs_snapshot(
+			SnapshotInstaller(
 				self,
 				snapshot_type,
 				bootloader,
 				rollback=self._disk_config.snapper_rollback(bootloader),
-			)
+			).install()
 
 	def setup_swap(self, config: SwapConfiguration) -> None:
 		if config.zram:
