@@ -10,29 +10,27 @@ from archinstoo.lib.utils.host import Host
 
 
 @pytest.mark.parametrize(
-	('script', 'bootstrap', 'blocked'),
+	('argv', 'bootstrap', 'blocked'),
 	[
 		# running-system script in the throwaway bootstrap root: the case
 		# the guard exists for
-		('packages', True, True),
+		(['--script', 'packages'], '1', True),
 		# same script where target '/' really is the system, host or ISO
-		('packages', False, False),
+		(['--script', 'packages'], '', False),
 		# disk scripts pacstrap a separate target either way
-		('guided', True, False),
-		(None, True, False),
+		(['--script', 'guided'], '1', False),
+		([], '1', False),
 	],
 )
 def test_bootstrap_blocked(
-	monkeypatch: pytest.MonkeyPatch,
-	script: str | None,
-	bootstrap: bool,
-	blocked: bool,
+	monkeypatch: pytest.MonkeyPatch, argv: list[str], bootstrap: str, blocked: bool
 ) -> None:
-	monkeypatch.setattr(
-		Host, 'running_from_bootstrap', staticmethod(lambda: bootstrap)
-	)
+	monkeypatch.setenv('A2_BOOTSTRAP', bootstrap)
+	monkeypatch.setattr('sys.argv', ['archinstoo', *argv])
+	# the first step past the guard, stops the run there
+	monkeypatch.setattr(archinstoo, '_prepare', lambda _offline: 99)
 
-	assert archinstoo._is_bootstrap_blocked(script) is blocked
+	assert archinstoo.run_as_a_module() == (1 if blocked else 99)
 
 
 @pytest.mark.parametrize('distro_id', ['debian', 'alpine', 'fedora'])
