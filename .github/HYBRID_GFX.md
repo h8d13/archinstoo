@@ -4,7 +4,7 @@
 
 Many laptops seem to have an integrated graphics card + dedicated.
 No preset covers both GPUs:
-pick `Custom` under `Graphics driver` and tick the packages of each,
+pick `Custom` under `GFX config` and tick the packages of each,
 for instance `nvidia-open` + `libva-nvidia-driver` next to `mesa` + `vulkan-intel`.
 A single-vendor preset leaves the other GPU unaccelerated.
 

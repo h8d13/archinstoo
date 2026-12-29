@@ -26,7 +26,6 @@ from .bootloader.validation import validate_bootloader
 from .configuration import ConfigStore
 from .general_menu import GeneralMenu
 from .hardware import SysInfo
-from .kernel.selectors import select_swap, select_sysctl
 from .menu.abstract_menu import CONFIG_KEY, AbstractMenu
 from .menu.driver_select import select_driver, select_gfx_packages
 from .models.bootloader import Bootloader, BootloaderConfiguration
@@ -75,6 +74,10 @@ class GlobalMenu(AbstractMenu[None]):
 					self._uefi, skip_boot
 				)
 			)
+		if arch_config.swap is None:
+			arch_config.swap = SwapConfiguration()
+		if arch_config.sysctl is None:
+			arch_config.sysctl = SysctlConfiguration()
 		menu_options = self._get_menu_options()
 
 		self._item_group = MenuItemGroup(
@@ -150,14 +153,7 @@ class GlobalMenu(AbstractMenu[None]):
 				),
 			),
 			MenuItem(
-				text='Swap',
-				value=SwapConfiguration(),
-				action=select_swap,
-				preview_action=self._prev_swap,
-				key='swap',
-			),
-			MenuItem(
-				text='Profile',
+				text='Profiles config',
 				value=ProfileConfiguration(
 					profiles=[self._default_profile()]
 				),
@@ -166,7 +162,7 @@ class GlobalMenu(AbstractMenu[None]):
 				key='profile_config',
 			),
 			MenuItem(
-				text='Graphics driver',
+				text='GFX config',
 				action=self._select_gfx_driver,
 				value=None,
 				preview_action=self._prev_gfx_driver,
@@ -211,13 +207,6 @@ class GlobalMenu(AbstractMenu[None]):
 				preview_action=self._prev_aur_packages,
 				dependencies=[self._has_elevated_users],
 				key='aur_packages',
-			),
-			MenuItem(
-				text='Sysctl',
-				action=select_sysctl,
-				value=SysctlConfiguration(),
-				preview_action=self._prev_sysctl,
-				key='sysctl',
 			),
 			MenuItem(
 				text='Custom commands',
@@ -507,23 +496,6 @@ class GlobalMenu(AbstractMenu[None]):
 			return output
 		return None
 
-	def _prev_sysctl(self, item: MenuItem) -> str | None:
-		config: SysctlConfiguration | None = item.value
-		if config and config.enabled:
-			output = (
-				'Optimized defaults: '
-				f'{"Enabled" if config.optimized else "Disabled"}\n'
-			)
-			entries = config.entries
-			output += f'Custom entries: {len(entries)}\n'
-			for line in entries[:5]:
-				display = line[:60] + '...' if len(line) > 60 else line
-				output += f'  {display}\n'
-			if len(entries) > 5:
-				output += f'  ... +{len(entries) - 5} more'
-			return output
-		return None
-
 	def _prev_disk_config(self, item: MenuItem) -> str | None:
 		disk_layout_conf: DiskLayoutConfiguration | None = item.value
 
@@ -558,36 +530,6 @@ class GlobalMenu(AbstractMenu[None]):
 
 			return output
 
-		return None
-
-	def _prev_swap(self, item: MenuItem) -> str | None:
-		if item.value is not None:
-			output = (
-				'Swap on zram: '
-				f'{"Enabled" if item.value.zram else "Disabled"}'
-			)
-			if item.value.zram:
-				output += (
-					'\nCompression algorithm: '
-					f'{item.value.algorithm.value}'
-				)
-				if item.value.recomp_algorithm:
-					output += (
-						'\nRecompression algorithm: '
-						f'{item.value.recomp_algorithm.value}'
-					)
-			output += (
-				'\nHibernation: '
-				f'{"Enabled" if item.value.hibernation else "Disabled"}'
-			)
-			if item.value.hibernation:
-				size = (
-					f'{item.value.size_gib}GiB'
-					if item.value.size_gib
-					else 'RAM size'
-				)
-				output += f'\nSwap file size: {size}'
-			return output
 		return None
 
 	def _validate_bootloader(self) -> list[str]:
