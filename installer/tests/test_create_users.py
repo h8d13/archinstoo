@@ -25,7 +25,10 @@ def _create(
 	(tmp_path / 'etc/makepkg.conf').write_text(UNSET['etc/makepkg.conf'])
 	monkeypatch.setattr(accounts, 'run', lambda *_, **__: None)
 	# sudoers.d is 0440: fine for root, not traversable for whoever runs pytest
-	monkeypatch.setattr(Path, 'chmod', lambda *_, **__: None)
+	chmod = Path.chmod
+	monkeypatch.setattr(
+		Path, 'chmod', lambda p, mode: None if p.is_dir() else chmod(p, mode)
+	)
 
 	strapped: list[str] = []
 	commands: list[list[str]] = []
@@ -102,3 +105,13 @@ def test_elevated_user_with_a_password_gets_package_and_setup(
 		priv_esc.packages(),
 		written,
 	)
+
+
+def test_sudoers_rule_is_read_only(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	password = Password(enc_password='$y$hash')
+	_create(tmp_path, monkeypatch, password, PrivilegeEscalation.Sudo)
+
+	rule = tmp_path / 'etc/sudoers.d/00_ada'
+	assert rule.stat().st_mode & 0o777 == 0o440
