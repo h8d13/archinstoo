@@ -1965,12 +1965,6 @@ class DiskEncryption:
 				'LuksOnLvm encryption require LMV volumes to be defined'
 			)
 
-	def _is_root_encrypted(self) -> bool:
-		# Check if root partition/volume is in the encrypted set.
-		return any(p.mountpoint == Path('/') for p in self.partitions) or any(
-			v.mountpoint == Path('/') for v in self.lvm_volumes
-		)
-
 	@classmethod
 	def from_pre_mounted(cls, mods: list[DeviceModification]) -> Self | None:
 		parts = [p for m in mods for p in m.partitions if p.luks_mapper]
@@ -1981,17 +1975,6 @@ class DiskEncryption:
 		return bool(self.partitions) and all(
 			p.luks_mapper for p in self.partitions
 		)
-
-	def should_generate_encryption_file(
-		self, dev: PartitionModification | LvmVolume
-	) -> bool:
-		# Don't generate keyfiles on unencrypted root - they'd be exposed
-		# See: https://github.com/archlinux/archinstall/issues/1856
-		if not self._is_root_encrypted():
-			return False
-		if isinstance(dev, PartitionModification):
-			return dev in self.partitions and dev.mountpoint != Path('/')
-		return dev in self.lvm_volumes and dev.mountpoint != Path('/')
 
 	def encrypted_dev_paths(self) -> list[Path]:
 		# the LUKS containers a keyslot is added to: partitions for LUKS and
