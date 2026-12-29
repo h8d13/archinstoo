@@ -150,10 +150,9 @@ class FilesystemHandler:
 			raise
 
 	def _teardown(self) -> None:
-		enc = self._enc_config or DiskEncryption(EncryptionType.NO_ENCRYPTION)
 		handler = self._device_handler
 		try:
-			teardown_layout(None, self._disk_config, enc, handler)
+			teardown_layout(None, self._disk_config, handler)
 		except Exception as err:
 			warn(f'Failed to tear down after disk error: {err}')
 

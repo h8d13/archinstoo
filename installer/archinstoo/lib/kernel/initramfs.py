@@ -43,18 +43,19 @@ class Initramfs:
 			self.hooks.remove('microcode')
 
 	def add_layout(self, disk_config: DiskLayoutConfiguration) -> None:
-		enc = disk_config.disk_encryption
-
 		if disk_config.lvm_config:
 			self.add_lvm()
 			types = {EncryptionType.LVM_ON_LUKS, EncryptionType.LUKS_ON_LVM}
-			if enc and enc.encryption_type in types:
+			if disk_config.encryption.encryption_type in types:
 				self.add_encrypt(before=LVM)
 			return
 
 		if disk_config.on_raid():
 			self.add_raid()
-		if enc and any(p in enc.partitions for p in disk_config.filesystems()):
+		if any(
+			p in disk_config.encryption.partitions
+			for p in disk_config.filesystems()
+		):
 			self.add_encrypt()
 
 	def add_lvm(self) -> None:
