@@ -47,7 +47,8 @@ class NwgShellProfile(WaylandProfile):
 		# that -w otherwise ends on. -k because its fallback is localectl's
 		# "VC Keymap" (console, e.g. be-latin1), which sway's xkb rejects.
 		# no graphical layout picked: libxkbcommon's own default
-		layout = install_session.xkb_layout or 'us'
+		locale_config = install_session.handler.config.locale_config
+		layout = (locale_config and locale_config.xkb_layout) or 'us'
 		for user in users:
 			info(f'Running nwg-shell-installer for {user.username}')
 			install_session.arch_chroot(
