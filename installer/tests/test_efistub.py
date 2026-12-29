@@ -88,16 +88,31 @@ def test_efistub_entry_targets_image_partition(
 	inst._add_efistub_bootloader(boot, esp, Mock(), uki_enabled)
 
 	image = esp if uki_enabled else boot
-	assert command.call_count == len(KERNELS)
-	for kernel, call in zip(KERNELS, command.call_args_list, strict=True):
-		args = call.args[0]
-		assert args[args.index('--disk') + 1] == str(image.safe_dev_path)[:-1]
-		assert args[args.index('--part') + 1] == str(image.partn)
-		assert args[args.index('--loader') + 1] == (
+	assert [call.args[0] for call in command.call_args_list] == [
+		[
+			'efibootmgr',
+			'--create',
+			'--disk',
+			str(image.safe_dev_path)[:-1],
+			'--part',
+			str(image.partn),
+			'--label',
+			f'Arch Linux ({kernel})',
+			'--loader',
 			f'/EFI/Linux/arch-{kernel}.efi'
 			if uki_enabled
-			else f'/vmlinuz-{kernel}'
-		)
+			else f'/vmlinuz-{kernel}',
+			'--unicode',
+			# a UKI embeds both; the firmware wants backslashes here
+			*(
+				[]
+				if uki_enabled
+				else [f'initrd=\\initramfs-{kernel}.img root=/dev/vda3']
+			),
+			'--verbose',
+		]
+		for kernel in KERNELS
+	]
 
 
 def test_efistub_uki_fallback_copies_from_esp(
