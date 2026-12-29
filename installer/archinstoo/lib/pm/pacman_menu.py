@@ -18,11 +18,15 @@ from archinstoo.lib.models.packages import Repository
 from archinstoo.lib.output import FormattedOutput
 from archinstoo.lib.pm.config import PacmanConfig
 from archinstoo.lib.pm.mirrorlist import MirrorListHandler
-from archinstoo.lib.tui.curses_menu import EditMenu, SelectMenu, Tui
+from archinstoo.lib.tui.curses_menu import EditMenu, Tui
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
-from archinstoo.lib.tui.prompts import prompt_choice, prompt_text, prompt_yes_no
+from archinstoo.lib.tui.prompts import (
+	prompt_choice,
+	prompt_choices,
+	prompt_text,
+	prompt_yes_no,
+)
 from archinstoo.lib.tui.result import ResultType
-from archinstoo.lib.tui.types import Alignment, FrameProperties
 
 
 class CustomMirrorRepositoriesList(ListManager[CustomRepository]):
@@ -325,24 +329,9 @@ def select_mirror_regions(
 	items = [MenuItem(region.name, value=region) for region in available_regions]
 	group = MenuItemGroup(items, sort_items=True)
 
-	group.set_selected_by_value(preset_regions)
-
-	result = SelectMenu[MirrorRegion](
-		group,
-		alignment=Alignment.CENTER,
-		frame=FrameProperties.min('Mirror regions'),
-		allow_reset=True,
-		allow_skip=True,
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Skip:
-			return preset_regions
-		case ResultType.Reset:
-			return []
-		case ResultType.Selection:
-			return result.get_values()
+	return prompt_choices(
+		group, preset_regions, frame='Mirror regions', allow_reset=True
+	)
 
 
 def add_custom_mirror_servers(
@@ -372,49 +361,15 @@ def optional_repositories() -> list[Repository]:
 
 def select_optional_repositories(preset: list[Repository]) -> list[Repository]:
 	items = [MenuItem(r.value, value=r) for r in optional_repositories()]
-	group = MenuItemGroup(items, sort_items=False)
-	group.set_selected_by_value(preset)
-
-	result = SelectMenu[Repository](
-		group,
-		alignment=Alignment.CENTER,
-		frame=FrameProperties.min('Additional repositories'),
-		allow_reset=True,
-		allow_skip=True,
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Skip:
-			return preset
-		case ResultType.Reset:
-			return []
-		case ResultType.Selection:
-			return result.get_values()
+	return prompt_choices(
+		items, preset, frame='Additional repositories', allow_reset=True
+	)
 
 
 def select_pacman_options(preset: list[str]) -> list[str]:
 	# Select misc pacman.conf options like Color, ILoveCandy, etc.
 	items = [MenuItem(opt, value=opt) for opt in PACMAN_OPTIONS]
-	group = MenuItemGroup(items, sort_items=False)
-	group.set_selected_by_value(preset)
-
-	result = SelectMenu[str](
-		group,
-		alignment=Alignment.CENTER,
-		frame=FrameProperties.min('Pacman options'),
-		allow_reset=True,
-		allow_skip=True,
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Skip:
-			return preset
-		case ResultType.Reset:
-			return []
-		case ResultType.Selection:
-			return result.get_values()
+	return prompt_choices(items, preset, frame='Pacman options', allow_reset=True)
 
 
 def set_parallel_downloads(preset: int | None = None) -> int | None:

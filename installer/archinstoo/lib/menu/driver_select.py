@@ -8,9 +8,9 @@ from archinstoo.lib.models.graphics import (
 from archinstoo.lib.output import debug
 from archinstoo.lib.tui.curses_menu import SelectMenu
 from archinstoo.lib.tui.menu_item import MenuItem, MenuItemGroup
+from archinstoo.lib.tui.prompts import prompt_choices
 from archinstoo.lib.tui.result import ResultType
 from archinstoo.lib.tui.types import (
-	Alignment,
 	FrameProperties,
 	FrameStyle,
 	PreviewStyle,
@@ -23,8 +23,6 @@ def select_gfx_packages(preset: list[GfxPackage] | None = None) -> list[GfxPacka
 	choices = gfx_custom_choices(SysInfo.arch())
 	items = [MenuItem(p.value, value=p) for p in choices]
 	group = MenuItemGroup(items, sort_items=True)
-	# a pick saved on the other arch may hold names this list lacks
-	group.set_selected_by_value([p for p in preset or [] if p in choices])
 
 	if SysInfo.is_x86_64():
 		header = (
@@ -37,23 +35,13 @@ def select_gfx_packages(preset: list[GfxPackage] | None = None) -> list[GfxPacka
 			'freedreno: Adreno, broadcom: Raspberry Pi).\n'
 		)
 
-	result = SelectMenu[GfxPackage](
+	return prompt_choices(
 		group,
+		list(preset or []),
 		header=header,
-		allow_skip=True,
+		frame='Graphics packages',
 		allow_reset=True,
-		alignment=Alignment.CENTER,
-		frame=FrameProperties.min('Graphics packages'),
-		multi=True,
-	).run()
-
-	match result.type_:
-		case ResultType.Skip:
-			return list(preset or [])
-		case ResultType.Reset:
-			return []
-		case ResultType.Selection:
-			return result.get_values()
+	)
 
 
 def select_driver(

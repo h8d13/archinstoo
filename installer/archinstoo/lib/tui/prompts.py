@@ -81,6 +81,38 @@ def prompt_choice[T](
 			return value
 
 
+def prompt_choices[T](
+	items: MenuItemGroup | list[MenuItem],
+	preset: list[T],
+	*,
+	header: str | None = None,
+	frame: str | None = None,
+	allow_reset: bool = False,
+) -> list[T]:
+	# several picks. preset is what starts ticked and what a skip hands back,
+	# names the menu lacks included; a reset hands back nothing
+	group = items if isinstance(items, MenuItemGroup) else MenuItemGroup(items)
+	group.set_selected_by_value(preset)
+
+	result = SelectMenu[T](
+		group,
+		header=header,
+		alignment=Alignment.CENTER,
+		frame=FrameProperties.min(frame) if frame else None,
+		allow_skip=True,
+		allow_reset=allow_reset,
+		multi=True,
+	).run()
+
+	match result.type_:
+		case ResultType.Skip:
+			return preset
+		case ResultType.Reset:
+			return []
+		case ResultType.Selection:
+			return result.get_values()
+
+
 @overload
 def prompt_yes_no(
 	header: str,
