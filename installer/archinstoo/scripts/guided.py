@@ -19,9 +19,7 @@ from archinstoo.lib.interactions.general_conf import (
 	PostInstallationAction,
 	select_post_installation,
 )
-from archinstoo.lib.models.device import (
-	DiskLayoutType,
-)
+from archinstoo.lib.models.device import DiskLayoutType
 from archinstoo.lib.models.users import User
 from archinstoo.lib.network.network_handler import install_network_config
 from archinstoo.lib.output import debug, error, info
