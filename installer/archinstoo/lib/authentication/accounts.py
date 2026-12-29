@@ -22,7 +22,7 @@ SUDOERS_DIR: Final = LPath('/etc/sudoers.d')
 PACMAN_AUTH_UNSET: Final = '#PACMAN_AUTH=()'
 
 
-def _enable_sudo(installation: Installer, user: User, group: bool = False) -> None:
+def _enable_sudo(installation: Installer, user: User) -> None:
 	info(f'Enabling sudo permissions for {user.username}')
 
 	sudoers_dir = installation.target / SUDOERS_DIR.relative_to_root()
@@ -49,7 +49,7 @@ def _enable_sudo(installation: Installer, user: User, group: bool = False) -> No
 	rule_file = sudoers_dir / f'{file_num_str}_{safe_username_file_name}'
 
 	with rule_file.open('a') as sudoers:
-		sudoers.write(f'{"%" if group else ""}{user.username} ALL=(ALL) ALL\n')
+		sudoers.write(f'{user.username} ALL=(ALL) ALL\n')
 
 	# Guarantees sudoer conf file recommended perms
 	rule_file.chmod(0o440)
