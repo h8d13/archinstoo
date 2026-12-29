@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 	from types import ModuleType
 
 	from archinstoo.lib.installer import Installer
+	from archinstoo.lib.models.users import User
 
 # greetd's stock config.toml runs the tty agreety greeter, so every front-end
 # here replaces it wholesale. tuigreet reads the sessions each compositor ships
@@ -324,6 +325,16 @@ class ProfileHandler:
 		# Install greeter if any profile supports it
 		if profile_config.greeter and profile_config.is_greeter_supported():
 			self.install_greeter(install_session, profile_config.greeter)
+
+	def provision_profiles(
+		self,
+		install_session: Installer,
+		profile_config: ProfileConfiguration,
+		users: list[User],
+	) -> None:
+		for profile in profile_config.profiles:
+			profile.post_install(install_session)
+			profile.provision(install_session, users)
 
 	def _load_profile_class(self, module: ModuleType) -> list[Profile]:
 		# Load all default_profiles defined in a module
