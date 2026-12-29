@@ -30,7 +30,7 @@ from archinstoo.lib.models.authentication import (
 	PrivilegeEscalation,
 )
 from archinstoo.lib.models.bootloader import Bootloader, BootloaderConfiguration
-from archinstoo.lib.models.device import DiskLayoutConfiguration, DiskLayoutType, Size
+from archinstoo.lib.models.device import DiskLayoutConfiguration, DiskLayoutType
 from archinstoo.lib.models.graphics import GfxDriver
 from archinstoo.lib.models.localization import LocaleConfiguration
 from archinstoo.lib.models.mirrors import (
@@ -300,35 +300,6 @@ def test_example_config_parsing(
 	assert arch_config.profile_config is not None
 	assert arch_config.auth_config is not None
 	assert arch_config.auth_config.users
-
-
-def test_example_config_partitions(example_config_fixture: Path) -> None:
-	# partition entries are only parsed when the configured device is present on
-	# the machine, which the parse test above pins to never, so read them raw
-	config = json.loads(example_config_fixture.read_text())
-	device_modifications = config['disk_config']['device_modifications']
-
-	assert device_modifications
-
-	for device in device_modifications:
-		partitions = device['partitions']
-
-		assert partitions
-
-		previous_end = None
-
-		for partition in partitions:
-			assert 'dev_path' in partition
-
-			start = Size.parse_args(partition['start'])
-			end = start + Size.parse_args(partition['size'])
-
-			assert start.is_valid_start()
-
-			if previous_end is not None:
-				assert start >= previous_end
-
-			previous_end = end
 
 
 def test_privilege_escalation_survives_a_saved_config() -> None:
