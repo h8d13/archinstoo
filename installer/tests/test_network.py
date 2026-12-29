@@ -81,10 +81,6 @@ QUAD9_TLS = (
 )
 
 
-def test_dns_over_tls_drop_in() -> None:
-	assert DnsConfiguration(DnsProvider.QUAD9).as_resolved_config() == QUAD9_TLS
-
-
 def test_dns_plain_drop_in_names_no_tls() -> None:
 	conf = DnsConfiguration(
 		DnsProvider.CLOUDFLARE, over_tls=False

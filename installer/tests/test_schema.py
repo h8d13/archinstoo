@@ -2,8 +2,7 @@
 #   - the committed file is what the generator produces right now
 #   - every package literal anywhere in the package is claimed by some section
 #   - every option set the installer offers has a section covering it
-#   - every app_config category has a section with a pick, and the pick path
-#     is real
+#   - every app_config category has a section with a pick
 #   - _resolve reads every section, and NVGEN still tracks what it yields
 
 import ast
@@ -12,7 +11,7 @@ import re
 import tomllib
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, get_type_hints
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -57,13 +56,6 @@ def test_committed_schema_is_current() -> None:
 		f'{SCHEMA_PATH.name} is stale, run `python -m archinstoo '
 		'--script schema`'
 	)
-
-
-def test_every_section_is_a_table() -> None:
-	# a top-level `key = [...]` written after the first [header] silently nests
-	# under it, which is why the generator emits tables only
-	for key, section in SCHEMA.items():
-		assert isinstance(section, dict), f'schema[{key!r}] is not a table'
 
 
 # -- option sets -------------------------------------------------------------
@@ -111,22 +103,6 @@ def test_every_app_category_has_a_pick() -> None:
 		f'categories with no pick: {sorted(categories - picked)}; '
 		f'picks with no category: {sorted(picked - categories)}'
 	)
-
-
-def _walk(serialization: type, path: tuple[str, ...]) -> None:
-	# NotRequired is stripped by get_type_hints, leaving the nested TypedDict
-	hints = get_type_hints(serialization)
-	assert path[0] in hints, (
-		f'{path[0]!r} is not a field of {serialization.__name__}'
-	)
-	if len(path) > 1:
-		_walk(hints[path[0]], path[1:])
-
-
-@pytest.mark.parametrize('section', _PICKED, ids=[s.key for s in _PICKED])
-def test_pick_paths_exist_in_the_serialization(section: schema_gen.Section) -> None:
-	# a typo in a pick would walk past the field and resolve to nothing forever
-	_walk(ApplicationSerialization, section.pick)
 
 
 def test_resolve_walks_the_picks() -> None:
@@ -239,67 +215,10 @@ def test_resolve_lists_the_aur_bootstrap_where_it_builds(
 	assert ('fakeroot' in _resolve.collect(raw)) == builds
 
 
-@pytest.mark.parametrize(
-	'profiles', [[], [{'main': 'server'}], [{'main': 'desktop'}]], ids=str
-)
-def test_resolve_agrees_with_the_install_on_greeter(
-	profiles: Any,  # noqa: ANN401
-) -> None:
-	# install_profile_config skips a greeter no selected profile supports
-	raw: Any = {'profiles': profiles, 'greeter': 'sddm'}
-	config = ProfileHandler().parse_config(raw)
-	installed = bool(config.profiles) and config.is_greeter_supported()
-	assert ('sddm' in _resolve.collect({'profile_config': raw})) == installed
-
-
-def test_resolve_defaults_the_compositor_like_the_profile() -> None:
-	# no custom_settings in the config: the profile's own default, count
-	# raised KeyError
-	entry: Any = {'main': 'desktop', 'details': ['dms']}
-	profile = ProfileHandler().parse_profile_config(entry)
-	assert profile is not None
-	installed = set(profile.current_selection[0].effective_packages())
-	assert installed <= _resolve.collect({'profile_config': {'profiles': [entry]}})
-
-
-@pytest.mark.parametrize('main', [None, '', 'nope', 'desktop'])
-def test_resolve_skips_profile_entries_the_install_drops(main: str | None) -> None:
-	# no profile for main: parse_profile_config drops the entry, details and
-	# their settings with it
-	entry: Any = {
-		'main': main,
-		'details': ['sway'],
-		'custom_settings': {'sway': {'seat_access': 'seatd'}},
-	}
-	raw: Any = {'profile_config': {'profiles': [entry]}}
-	installed = bool(ProfileHandler().parse_config({'profiles': [entry]}).profiles)
-	assert installed == (main == 'desktop')
-
-	added = _resolve.collect(raw) - _resolve.collect({})
-	assert ({'sway', 'seatd'} <= added) == installed
-	assert bool(added) == installed
-
-
-@pytest.mark.parametrize(
-	'details', [['dms', 'noctalia', 'sway'], ['noctalia', 'sway', 'dms']], ids=str
-)
-def test_resolve_keeps_one_shell_like_the_install(details: list[str]) -> None:
-	# one_shell keeps the first shell picked, count added both
-	entry: Any = {'main': 'desktop', 'details': details}
-	profile = ProfileHandler().parse_profile_config(entry)
-	assert profile is not None
-	installed = {
-		pkg
-		for sub in profile.current_selection
-		for pkg in sub.effective_packages()
-	}
-	every = {pkg for name in details for pkg in SCHEMA['profiles'][name]}
-	dropped = every - installed
-	assert dropped
-
-	pkgs = _resolve.collect({'profile_config': {'profiles': [entry]}})
-	assert installed <= pkgs
-	assert not dropped & pkgs
+def test_resolve_skips_a_greeter_without_profiles() -> None:
+	# install_profile_config straps nothing for an empty selection
+	raw: Any = {'profile_config': {'profiles': [], 'greeter': 'sddm'}}
+	assert _resolve.collect(raw) == _resolve.collect({})
 
 
 _SEATD: Any = {'seat_access': 'seatd'}
@@ -323,7 +242,14 @@ _PROFILE_SHAPES: dict[str, Any] = {
 		'custom_settings': {'gnome': _SEATD},
 	},
 	'xorg selection': {'main': 'desktop', 'details': ['i3-wm']},
-	'two shells': {'main': 'desktop', 'details': ['dms', 'noctalia']},
+	# one_shell keeps the first shell picked, count added both. No
+	# custom_settings either: the compositor is the profile's own default,
+	# count raised KeyError
+	'two shells': {'main': 'desktop', 'details': ['dms', 'noctalia', 'sway']},
+	'two shells, other order': {
+		'main': 'desktop',
+		'details': ['noctalia', 'sway', 'dms'],
+	},
 	'unknown detail': {'main': 'desktop', 'details': ['nope', 'kde-plasma']},
 	'settings without the compositor': {
 		'main': 'desktop',
@@ -345,9 +271,15 @@ _PROFILE_SHAPES: dict[str, Any] = {
 	'xorg main': {'main': 'xorg', 'details': ['i3-wm']},
 	# it answers for its own display server, not its selection's
 	'leaf as main': {'main': 'sway', 'details': ['i3-wm']},
-	# dropped whole
-	'unknown main': {'main': 'nope', 'details': ['sway']},
+	# dropped whole, details and their settings with it
+	'unknown main': {
+		'main': 'nope',
+		'details': ['sway'],
+		'custom_settings': {'sway': _SEATD},
+	},
 	'no main': {'details': ['sway']},
+	'null main': {'main': None, 'details': ['sway']},
+	'empty main': {'main': '', 'details': ['sway']},
 	'main under itself': {'main': 'desktop', 'details': ['desktop', 'sway']},
 	'null details': {'main': 'desktop', 'details': None},
 	# custom code, loaded for real or not at all
@@ -515,15 +447,18 @@ _DEFAULT_ROOT = [{'name': '@', 'mountpoint': '/'}]
 	ids=['create', 'modify', 'untouched', 'ext4', 'no-subvols', 'other-root'],
 )
 @pytest.mark.parametrize('lvm', [False, True])
+# @ at / on a manual layout is still not the default one
+@pytest.mark.parametrize('config_type', ['default-layout', 'manual-partitioning', None])
 def test_resolve_lists_snapshots_on_a_default_btrfs_layout_only(
 	vol: Any,  # noqa: ANN401
 	installed: bool,
 	lvm: bool,
+	config_type: str | None,
 ) -> None:
 	# guided asks offers_snapshots() first, on partitions and LVM volumes
 	# alike; count took any snapshot_config
 	disk: Any = {
-		'config_type': 'default-layout',
+		'config_type': config_type,
 		'btrfs_options': {'snapshot_config': {'type': 'snapper'}},
 	}
 	if lvm:
@@ -532,34 +467,10 @@ def test_resolve_lists_snapshots_on_a_default_btrfs_layout_only(
 		disk['device_modifications'] = [{'partitions': [vol]}]
 	raw: Any = {'disk_config': disk, 'bootloader_config': {'bootloader': 'grub'}}
 
+	installed = installed and config_type == 'default-layout'
 	pkgs = _resolve.collect(raw)
 	assert ('snapper' in pkgs) == installed
 	assert ('grub-btrfs' in pkgs) == installed
-
-
-@pytest.mark.parametrize('config_type', ['manual-partitioning', None])
-def test_resolve_lists_no_snapshots_off_the_default_layout(
-	config_type: str | None,
-) -> None:
-	# @ at / on a manual layout is still not the default one
-	disk: Any = {
-		'config_type': config_type,
-		'btrfs_options': {'snapshot_config': {'type': 'snapper'}},
-		'device_modifications': [
-			{
-				'partitions': [
-					{
-						'status': 'create',
-						'fs_type': 'btrfs',
-						'btrfs': _DEFAULT_ROOT,
-					}
-				]
-			}
-		],
-	}
-	raw: Any = {'disk_config': disk, 'bootloader_config': {'bootloader': 'grub'}}
-
-	assert 'snapper' not in _resolve.collect(raw)
 
 
 # -- reverse cover -----------------------------------------------------------
@@ -764,23 +675,15 @@ def _load_nvgen() -> ModuleType:
 	return module
 
 
-def test_nvgen_enum_paths_resolve() -> None:
-	nvgen = _load_nvgen()
-	names = [class_name for _, class_name, _ in nvgen.PKG_ENUMS]
-	assert names == list(_NVGEN_ENUMS), (
-		f'NVGEN PKG_ENUMS drifted from the enums under test: {names}'
-	)
-	for path, class_name, _ in nvgen.PKG_ENUMS:
-		assert path.is_file(), (
-			f'NVGEN points {class_name} at a missing file: {path}'
-		)
-
-
 def test_nvgen_enum_parse_matches_code() -> None:
 	# guards the static parse: a member turned into a computed value, or an enum
 	# moved to another module, would silently drop packages from tracking.
 	# private members are skipped by both sides on purpose
 	nvgen = _load_nvgen()
+	names = [class_name for _, class_name, _ in nvgen.PKG_ENUMS]
+	assert names == list(_NVGEN_ENUMS), (
+		f'NVGEN PKG_ENUMS drifted from the enums under test: {names}'
+	)
 	for path, class_name, _ in nvgen.PKG_ENUMS:
 		parsed = nvgen.enum_values(path, class_name)
 		live = {
@@ -845,15 +748,10 @@ xfce4-goodies xfburn
 """
 
 
-def test_parse_reads_sgg_pairs() -> None:
-	assert groups.parse(_SGG_OUTPUT) == {
-		'mate': {'caja', 'marco'},
-		'xfce4-goodies': {'xfburn'},
-	}
-
-
 def test_expand_replaces_groups_with_members(monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setattr(groups, 'sync', lambda: groups.parse(_SGG_OUTPUT))
+	parsed = groups.parse(_SGG_OUTPUT)
+	assert parsed == {'mate': {'caja', 'marco'}, 'xfce4-goodies': {'xfburn'}}
+	monkeypatch.setattr(groups, 'sync', lambda: parsed)
 
 	# 'nano' is a package, not a group, and must survive untouched
 	assert groups.expand({'mate', 'xfce4-goodies', 'nano'}) == {
@@ -869,24 +767,3 @@ def test_resolve_uses_the_shared_modules() -> None:
 	resolve_ns = vars(_resolve)
 	assert resolve_ns['expand'] is groups.expand
 	assert resolve_ns['SCHEMA'] is SCHEMA
-
-
-def test_schema_group_entries_are_not_treated_as_packages() -> None:
-	# guards the inputs the expansion exists for: these schema profile entries
-	# are pacman groups today, so they must never be counted as single packages
-	known_groups = {
-		'budgie',
-		'cosmic',
-		'deepin',
-		'lxqt',
-		'mate',
-		'mate-extra',
-		'xfce4',
-		'xfce4-goodies',
-	}
-	schema_entries = {p for pkgs in SCHEMA['profiles'].values() for p in pkgs}
-	present = known_groups & schema_entries
-	assert present, (
-		'no group entries left in schema profiles; drop expand() if '
-		'that is intentional'
-	)

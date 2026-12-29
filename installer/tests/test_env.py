@@ -40,6 +40,7 @@ def test_get_bool(
 		# an absolute path ignores base
 		('/srv/x.iso', Path('/repo'), Path('/srv/x.iso')),
 		('isos/x.iso', None, Path('isos/x.iso')),
+		('~/x.iso', Path('/repo'), Path('/home/vm/x.iso')),
 	],
 )
 def test_get_path(
@@ -48,19 +49,13 @@ def test_get_path(
 	base: Path | None,
 	expected: Path | None,
 ) -> None:
+	monkeypatch.setenv('HOME', '/home/vm')
 	if value is None:
 		monkeypatch.delenv('A2_TEST', raising=False)
 	else:
 		monkeypatch.setenv('A2_TEST', value)
 
 	assert Env.get_path('A2_TEST', base) == expected
-
-
-def test_get_path_expands_home(monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setenv('HOME', '/home/vm')
-	monkeypatch.setenv('A2_TEST', '~/x.iso')
-
-	assert Env.get_path('A2_TEST', Path('/repo')) == Path('/home/vm/x.iso')
 
 
 @pytest.mark.parametrize(

@@ -20,18 +20,13 @@ def _unreachable(*_: object, **__: object) -> None:
 	raise URLError('no route to host')
 
 
-def test_fetch_failure_is_fetch_error(monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setattr(net, 'urlopen', _unreachable)
-
-	with pytest.raises(FetchError):
-		net.fetch_data_from_url('https://example.org')
-
-
-def test_download_failure_is_fetch_error(
+def test_unreachable_is_fetch_error(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 	monkeypatch.setattr(net, 'urlopen', _unreachable)
 
+	with pytest.raises(FetchError):
+		net.fetch_data_from_url('https://example.org')
 	with pytest.raises(FetchError):
 		net.download_file_from_url('https://example.org/pkg', tmp_path / 'pkg')
 

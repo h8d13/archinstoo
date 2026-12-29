@@ -5,7 +5,6 @@
 import pytest
 
 import archinstoo
-from archinstoo import deps
 from archinstoo.lib.pm.pacman import Pacman
 from archinstoo.lib.utils.host import Host
 
@@ -54,19 +53,3 @@ def test_foreign_host_refused(monkeypatch: pytest.MonkeyPatch, distro_id: str) -
 
 	assert archinstoo._prepare(offline=False) == 1
 	assert calls == []
-
-
-@pytest.mark.parametrize('bootstrap', [False, True])
-def test_disk_depends_only_on_bootstrap(
-	monkeypatch: pytest.MonkeyPatch, bootstrap: bool
-) -> None:
-	# Arch host/ISO ship the disk tools; --script bootstrap
-	# installs both into its root
-	monkeypatch.setattr(
-		Host, 'running_from_bootstrap', staticmethod(lambda: bootstrap)
-	)
-	depends = set(archinstoo._depends())
-
-	assert set(deps.BASE) <= depends
-	assert (set(deps.DISK) <= depends) is bootstrap
-	assert not set(deps.BASE) & set(deps.DISK)

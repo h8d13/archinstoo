@@ -38,25 +38,30 @@ def _part(
 	)
 
 
-def test_esp_gets_hardening_and_masks() -> None:
-	part = _part('/efi', FilesystemType.FAT32, [PartitionFlag.ESP])
-	assert harden_boot_options(part, []) == BOOT_MEDIA + MASKS
-
-
-def test_xbootldr_gets_hardening_and_masks() -> None:
-	part = _part('/boot', FilesystemType.FAT32, [PartitionFlag.XBOOTLDR])
-	assert harden_boot_options(part, []) == BOOT_MEDIA + MASKS
-
-
-def test_ext4_xbootldr_keeps_nosymfollow_without_masks() -> None:
-	# XBOOTLDR is not required to be vfat
-	part = _part('/boot', FilesystemType.EXT4, [PartitionFlag.XBOOTLDR])
-	assert harden_boot_options(part, []) == BOOT_MEDIA
-
-
-def test_plain_boot_keeps_symlinks_and_gets_no_masks() -> None:
-	part = _part('/boot', FilesystemType.EXT4)
-	assert harden_boot_options(part, []) == HARDENED
+@pytest.mark.parametrize(
+	('mountpoint', 'fs_type', 'flags', 'expected'),
+	[
+		('/efi', FilesystemType.FAT32, [PartitionFlag.ESP], BOOT_MEDIA + MASKS),
+		(
+			'/boot',
+			FilesystemType.FAT32,
+			[PartitionFlag.XBOOTLDR],
+			BOOT_MEDIA + MASKS,
+		),
+		# XBOOTLDR is not required to be vfat
+		('/boot', FilesystemType.EXT4, [PartitionFlag.XBOOTLDR], BOOT_MEDIA),
+		# a plain /boot keeps symlinks
+		('/boot', FilesystemType.EXT4, [], HARDENED),
+	],
+	ids=['esp', 'vfat xbootldr', 'ext4 xbootldr', 'plain boot'],
+)
+def test_boot_partitions_are_hardened(
+	mountpoint: str,
+	fs_type: FilesystemType,
+	flags: list[PartitionFlag],
+	expected: list[str],
+) -> None:
+	assert harden_boot_options(_part(mountpoint, fs_type, flags), []) == expected
 
 
 def test_root_and_home_untouched() -> None:

@@ -130,21 +130,14 @@ def _fetch(path: Path) -> LsblkInfo:
 	return DeviceHandler.fetch_part_info(object.__new__(DeviceHandler), path)
 
 
-def test_fetch_part_info_no_retry_when_ready(
-	clock: _Clock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	calls = _lsblk_sequence(monkeypatch, 0)
-	assert _fetch(Path('/dev/vdb1')).uuid == '19F1-92A4'
-	assert calls[0] == 1
-	assert clock.sleeps == 0
-
-
+@pytest.mark.parametrize('empty_reads', [0, 4])
 def test_fetch_part_info_retries_until_uuid(
-	clock: _Clock, monkeypatch: pytest.MonkeyPatch
+	clock: _Clock, monkeypatch: pytest.MonkeyPatch, empty_reads: int
 ) -> None:
-	calls = _lsblk_sequence(monkeypatch, 4)
+	calls = _lsblk_sequence(monkeypatch, empty_reads)
 	assert _fetch(Path('/dev/vdb1')).uuid == '19F1-92A4'
-	assert calls[0] == 5
+	assert calls[0] == empty_reads + 1
+	assert clock.sleeps == empty_reads
 
 
 def test_fetch_part_info_raises_after_deadline(

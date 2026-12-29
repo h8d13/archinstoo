@@ -21,28 +21,19 @@ def captured_argv(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 	return calls
 
 
-def _unlock(captured_argv: list[list[str]]) -> list[str]:
-	handler = luks.Luks2(
-		Path('/dev/vda2'),
-		mapper_name='root',
-		password=Password(plaintext='test'),
-	)
-	handler.unlock()
-	return captured_argv[-1]
-
-
 def test_unlock_persists_allow_discards(captured_argv: list[list[str]]) -> None:
 	# dm-crypt drops discards by default, so fstrim.timer trims nothing on an
 	# encrypted root and btrfs' own discards are dropped too. --persistent
 	# writes the flag into the LUKS2 header once, and every later unlock
 	# inherits it without crypttab or a kernel parameter.
-	argv = _unlock(captured_argv)
+	luks.Luks2(
+		Path('/dev/vda2'),
+		mapper_name='root',
+		password=Password(plaintext='test'),
+	).unlock()
+	argv = captured_argv[-1]
 
 	assert '--allow-discards' in argv
 	assert '--persistent' in argv
-
-
-def test_unlock_still_pins_luks2(captured_argv: list[list[str]]) -> None:
 	# --persistent is only meaningful on LUKS2; the type must stay pinned
-	argv = _unlock(captured_argv)
 	assert argv[argv.index('--type') + 1] == 'luks2'

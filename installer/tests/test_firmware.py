@@ -107,20 +107,12 @@ def test_is_vm_forks_once(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-	('is_vm', 'expected'),
-	[
-		(True, FirmwareType.MINIMAL),
-		(False, FirmwareType.FULL),
-	],
-)
-def test_firmware_default_per_host(is_vm: bool, expected: FirmwareType) -> None:
-	assert FirmwareConfiguration.default(is_vm).firmware_type is expected
-
-
-@pytest.mark.parametrize(
 	('config', 'expected'),
 	[
 		(FirmwareConfiguration(), ['linux-firmware']),
+		# the default per host: a guest needs no blobs
+		(FirmwareConfiguration.default(is_vm=False), ['linux-firmware']),
+		(FirmwareConfiguration.default(is_vm=True), []),
 		(
 			FirmwareConfiguration(vendors=[FirmwareVendor.MARVELL]),
 			['linux-firmware', 'linux-firmware-marvell'],

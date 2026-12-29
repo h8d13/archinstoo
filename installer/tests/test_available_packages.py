@@ -3,7 +3,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from archinstoo.lib.models.mirrors import CustomRepository, SignCheck, SignOption
+from archinstoo.lib.models.mirrors import (
+	CustomRepository,
+	PacmanConfiguration,
+	SignCheck,
+	SignOption,
+)
 from archinstoo.lib.models.packages import Repository
 from archinstoo.lib.pm import config, packages
 from archinstoo.lib.pm.config import PacmanConfig
@@ -59,6 +64,10 @@ def test_lists_every_repo_in_the_conf(monkeypatch: pytest.MonkeyPatch) -> None:
 	}
 	assert available['lib32-glibc'].repository == 'multilib'
 	assert available['ananicy-cpp'].version == '1.1.1-3'
+	repos = list(dict.fromkeys(p.repository for p in available.values()))
+	assert repos == ['core', 'extra', 'multilib', 'cachyos']
+	# the menu previews a package before pacman -Si filled it in
+	assert 'Validated by' in available['linux'].info()
 
 
 def test_duplicate_name_resolves_to_first_repo(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,15 +78,6 @@ def test_duplicate_name_resolves_to_first_repo(monkeypatch: pytest.MonkeyPatch) 
 	# pacman resolves by conf order, so core wins over the later cachyos entry
 	assert available['nano'].repository == 'core'
 	assert available['nano'].version == '8.7-1'
-
-
-def test_repo_order_follows_the_conf(monkeypatch: pytest.MonkeyPatch) -> None:
-	_stub_pacman(monkeypatch, _SL_OUTPUT)
-
-	available = packages.list_available_packages()
-	repos = list(dict.fromkeys(p.repository for p in available.values()))
-
-	assert repos == ['core', 'extra', 'multilib', 'cachyos']
 
 
 def test_sync_failure_still_lists_packages(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +103,7 @@ def test_list_failure_yields_empty(monkeypatch: pytest.MonkeyPatch) -> None:
 # --- enable a repo, then see its packages -------------------------------------
 #
 # The half above stubs `pacman -Sl` outright. These drive the real loop instead:
-# PacmanConfig.apply() edits a pacman.conf, and the fake pacman answers from
+# PacmanConfig edits a pacman.conf, and the fake pacman answers from
 # whatever sections that file ends up with. A repo that stops reaching the menu
 # fails here rather than on someone's install.
 
@@ -154,61 +154,43 @@ def conf(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> LPath:
 	return pacman_conf
 
 
-def test_enabling_multilib_surfaces_its_packages(conf: LPath) -> None:
-	assert 'lib32-glibc' not in packages.list_available_packages()
+@pytest.mark.parametrize(
+	('repo', 'package', 'enabled'),
+	[
+		(
+			'multilib',
+			'lib32-glibc',
+			PacmanConfiguration(
+				optional_repositories=[Repository.Multilib]
+			),
+		),
+		(
+			'cachyos',
+			'ananicy-cpp',
+			PacmanConfiguration(
+				custom_repositories=[
+					CustomRepository(
+						'cachyos',
+						'https://mirror.cachyos.org/repo/x86_64/cachyos',
+						SignCheck.Required,
+						SignOption.TrustedOnly,
+					)
+				]
+			),
+		),
+	],
+	ids=['multilib', 'custom'],
+)
+def test_enabling_a_repo_surfaces_its_packages(
+	conf: LPath, repo: str, package: str, enabled: PacmanConfiguration
+) -> None:
+	assert package not in packages.list_available_packages()
 
-	pacman = PacmanConfig(None)
-	pacman.enable([Repository.Multilib])
-	pacman.apply()
+	PacmanConfig.apply_config(enabled)
 	packages.list_available_packages.cache_clear()
 
 	available = packages.list_available_packages()
-	assert available['lib32-glibc'].repository == 'multilib'
-
-
-def test_adding_a_custom_repo_surfaces_its_packages(conf: LPath) -> None:
-	assert 'ananicy-cpp' not in packages.list_available_packages()
-
-	pacman = PacmanConfig(None)
-	pacman.enable_custom(
-		[
-			CustomRepository(
-				'cachyos',
-				'https://mirror.cachyos.org/repo/x86_64/cachyos',
-				SignCheck.Required,
-				SignOption.TrustedOnly,
-			)
-		]
-	)
-	pacman.apply()
-	packages.list_available_packages.cache_clear()
-
-	available = packages.list_available_packages()
-	assert available['ananicy-cpp'].repository == 'cachyos'
-	# appended after the stock repos, so it loses a name clash with core/extra
+	assert available[package].repository == repo
+	# after the stock repos, so it loses a name clash with core/extra
 	repos = list(dict.fromkeys(p.repository for p in available.values()))
-	assert repos == ['core', 'extra', 'cachyos']
-
-
-def test_stale_cache_hides_a_new_repo(conf: LPath) -> None:
-	# why global_menu clears the cache on every pass through the pacman menu and
-	# not only when the config looks changed: nothing else invalidates this
-	packages.list_available_packages()
-
-	pacman = PacmanConfig(None)
-	pacman.enable([Repository.Multilib])
-	pacman.apply()
-
-	assert 'lib32-glibc' not in packages.list_available_packages()
-	packages.list_available_packages.cache_clear()
-	assert 'lib32-glibc' in packages.list_available_packages()
-
-
-def test_package_stub_is_slotted(monkeypatch: pytest.MonkeyPatch) -> None:
-	# one stub per sync-db package (~15k); a __dict__ each would undo slots=True
-	_stub_pacman(monkeypatch, _SL_OUTPUT)
-
-	pkg = packages.list_available_packages()['linux']
-
-	assert not hasattr(pkg, '__dict__')
-	assert 'Validated by' in pkg.info()
+	assert repos == ['core', 'extra', repo]

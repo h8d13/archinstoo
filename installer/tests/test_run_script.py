@@ -9,28 +9,20 @@ import pytest
 from archinstoo.lib import script_runner
 
 
-def _raise_missing(name: str) -> None:
-	raise ModuleNotFoundError(f'No module named {name!r}', name=name)
+def _missing(name: str) -> ModuleNotFoundError:
+	return ModuleNotFoundError(f'No module named {name!r}', name=name)
 
 
-def test_missing_script_exits_with_hint() -> None:
+@pytest.mark.parametrize(
+	('script', 'missing'),
+	[('guided', 'yaml'), ('dev.vm', 'archinstoo.scripts.other')],
+)
+def test_missing_import_inside_script_propagates(script: str, missing: str) -> None:
 	with (
-		mock.patch('importlib.import_module', _raise_missing),
-		pytest.raises(SystemExit) as exc,
+		mock.patch('importlib.import_module', side_effect=_missing(missing)),
+		pytest.raises(ModuleNotFoundError, match=missing),
 	):
-		script_runner._run_script('nope')
-	assert exc.value.code == 1
-
-
-def test_missing_import_inside_script_propagates() -> None:
-	def import_module(_name: str) -> None:
-		_raise_missing('yaml')
-
-	with (
-		mock.patch('importlib.import_module', import_module),
-		pytest.raises(ModuleNotFoundError, match='yaml'),
-	):
-		script_runner._run_script('guided')
+		script_runner._run_script(script)
 
 
 def test_nested_script_resolves_to_subpackage() -> None:
@@ -40,29 +32,20 @@ def test_nested_script_resolves_to_subpackage() -> None:
 
 
 @pytest.mark.parametrize(
-	'missing', ['archinstoo.scripts.dev', 'archinstoo.scripts.dev.vm']
+	('script', 'missing'),
+	[
+		('nope', 'archinstoo.scripts.nope'),
+		('dev.vm', 'archinstoo.scripts.dev'),
+		('dev.vm', 'archinstoo.scripts.dev.vm'),
+	],
 )
-def test_missing_namespace_or_nested_script_exits_with_hint(missing: str) -> None:
-	def import_module(_name: str) -> None:
-		_raise_missing(missing)
-
+def test_missing_script_or_namespace_exits_with_hint(script: str, missing: str) -> None:
 	with (
-		mock.patch('importlib.import_module', import_module),
+		mock.patch('importlib.import_module', side_effect=_missing(missing)),
 		pytest.raises(SystemExit) as exc,
 	):
-		script_runner._run_script('dev.vm')
+		script_runner._run_script(script)
 	assert exc.value.code == 1
-
-
-def test_missing_import_inside_nested_script_propagates() -> None:
-	def import_module(_name: str) -> None:
-		_raise_missing('archinstoo.scripts.other')
-
-	with (
-		mock.patch('importlib.import_module', import_module),
-		pytest.raises(ModuleNotFoundError),
-	):
-		script_runner._run_script('dev.vm')
 
 
 @pytest.mark.parametrize(
