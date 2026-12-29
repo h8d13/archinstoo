@@ -17,7 +17,7 @@ RAID_HOOK = 'mdadm_udev'  # the package is mdadm
 
 class Initramfs:
 	# what the install puts into mkinitcpio.conf before building the image.
-	# The add_*/drop_* methods reorder the lists as the layout demands
+	# The add_* methods extend the hooks as the layout demands
 	# (sd-encrypt, lvm2, mdadm_udev); keyfiles append to files directly.
 	# build() writes them and runs mkinitcpio
 	def __init__(self) -> None:
