@@ -7,14 +7,14 @@ from archinstoo.lib.args import (
 	ArchConfigHandler,
 	get_arch_config_handler,
 )
-from archinstoo.lib.configuration import resolve_config
+from archinstoo.lib.configuration import require_disk_config, resolve_config
 from archinstoo.lib.disk.device_handler import DeviceHandler
 from archinstoo.lib.disk.disk_menu import DiskLayoutConfigurationMenu
 from archinstoo.lib.disk.filesystem import FilesystemHandler
 from archinstoo.lib.disk.lsblk import disk_layouts
 from archinstoo.lib.installer import Installer
 from archinstoo.lib.localization.catalog import get_kb_layout
-from archinstoo.lib.models import Bootloader
+from archinstoo.lib.models.bootloader import Bootloader, BootloaderConfiguration
 from archinstoo.lib.models.localization import LocaleConfiguration
 from archinstoo.lib.models.users import Password, User
 from archinstoo.lib.network.network_handler import install_network_config
@@ -39,12 +39,6 @@ def show_menu(config: ArchConfig, _args: Arguments) -> None:
 	config.disk_config = disk_config
 
 
-def _validate_silent(config: ArchConfig) -> None:
-	if not config.disk_config:
-		error('--silent needs disk_config in the config, nothing to install to')
-		raise SystemExit(1)
-
-
 def perform_installation(
 	handler: ArchConfigHandler,
 	device_handler: DeviceHandler,
@@ -65,19 +59,21 @@ def perform_installation(
 	with Installer(
 		mountpoint,
 		disk_config,
-		kernels=config.kernels,
 		handler=handler,
 		device_handler=device_handler,
 	) as installation:
 		# Strap in the base system, add a bootloader and configure
 		# some other minor details as specified by this profile and user.
 		installation.mount_ordered_layout()
+		installation.generate_key_files()
 		installation.minimal_installation(
 			locale_config=LocaleConfiguration.default(get_kb_layout())
 		)
 		installation.set_hostname('minimal-arch')
 		installation.enroll_fido2()
-		installation.add_bootloader(Bootloader.Systemd)
+		installation.add_bootloader(
+			BootloaderConfiguration(Bootloader.Systemd, removable=False)
+		)
 
 		if network_config := config.network_config:
 			install_network_config(
@@ -117,7 +113,7 @@ def main() -> None:
 	profile_handler = ProfileHandler()
 
 	# same resolve/save/confirm path as guided, so --silent and --dry-run work
-	config = resolve_config(handler, show_menu, validate_silent=_validate_silent)
+	config = resolve_config(handler, show_menu, validate_silent=require_disk_config)
 
 	if disk_config := config.disk_config:
 		fs_handler = FilesystemHandler(

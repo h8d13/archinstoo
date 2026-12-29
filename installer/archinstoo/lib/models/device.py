@@ -360,6 +360,11 @@ class DiskLayoutConfiguration:
 
 		return config
 
+	@property
+	def encryption(self) -> DiskEncryption:
+		# what the install steps read: no encryption set is type NO_ENCRYPTION
+		return self.disk_encryption or DiskEncryption()
+
 	def filesystems(self) -> Sequence[PartitionModification | LvmVolume]:
 		# what the target runs on. With LVM that is the volumes alone, the
 		# partitions under them are PVs
@@ -390,7 +395,7 @@ class DiskLayoutConfiguration:
 			packages.extend(LVM_PACKAGES)
 		if self.on_raid():
 			packages.extend(RAID_PACKAGES)
-		if self.disk_encryption and self.disk_encryption.fido2_device:
+		if self.encryption.fido2_device:
 			packages.extend(FIDO2_PACKAGES)
 		return packages
 
@@ -1960,12 +1965,6 @@ class DiskEncryption:
 				'LuksOnLvm encryption require LMV volumes to be defined'
 			)
 
-	def _is_root_encrypted(self) -> bool:
-		# Check if root partition/volume is in the encrypted set.
-		return any(p.mountpoint == Path('/') for p in self.partitions) or any(
-			v.mountpoint == Path('/') for v in self.lvm_volumes
-		)
-
 	@classmethod
 	def from_pre_mounted(cls, mods: list[DeviceModification]) -> Self | None:
 		parts = [p for m in mods for p in m.partitions if p.luks_mapper]
@@ -1977,16 +1976,17 @@ class DiskEncryption:
 			p.luks_mapper for p in self.partitions
 		)
 
-	def should_generate_encryption_file(
+	def slot_limits(
 		self, dev: PartitionModification | LvmVolume
-	) -> bool:
-		# Don't generate keyfiles on unencrypted root - they'd be exposed
-		# See: https://github.com/archlinux/archinstall/issues/1856
-		if not self._is_root_encrypted():
-			return False
-		if isinstance(dev, PartitionModification):
-			return dev in self.partitions and dev.mountpoint != Path('/')
-		return dev in self.lvm_volumes and dev.mountpoint != Path('/')
+	) -> tuple[int | None, int]:
+		# (pbkdf memory, iter time) of a keyslot: the BOOT_ overrides for /boot,
+		# else no memory cap and the user's iter time
+		if isinstance(dev, LvmVolume) or not dev.is_boot():
+			return None, self.iter_time
+		return (
+			BOOT_PBKDF_MEMORY if self.pbkdf.is_argon2 else None,
+			BOOT_ITER_TIME,
+		)
 
 	def encrypted_dev_paths(self) -> list[Path]:
 		# the LUKS containers a keyslot is added to: partitions for LUKS and

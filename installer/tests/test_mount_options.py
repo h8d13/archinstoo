@@ -7,7 +7,6 @@ from archinstoo.lib.disk import utils
 from archinstoo.lib.disk.mount import LayoutMounter
 from archinstoo.lib.models.device import (
 	BootMountOption,
-	DiskEncryption,
 	DiskLayoutConfiguration,
 	DiskLayoutType,
 	FilesystemType,
@@ -125,9 +124,7 @@ def test_mount_gets_the_hardened_options(
 	boot.dev_path = Path('/dev/vda1')
 	mapper = Path('/dev/mapper/boot')
 	mounter = LayoutMounter(
-		tmp_path,
-		DiskLayoutConfiguration(DiskLayoutType.Manual),
-		DiskEncryption(),
+		tmp_path, DiskLayoutConfiguration(DiskLayoutType.Manual)
 	)
 
 	if encrypted:

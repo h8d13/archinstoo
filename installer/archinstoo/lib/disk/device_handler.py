@@ -485,8 +485,8 @@ class DeviceHandler:
 		mapper_name: str | None,
 		fs_type: FilesystemType,
 		enc_conf: DiskEncryption,
-		pbkdf_memory: int | None = None,
-		iter_time: int | None = None,
+		pbkdf_memory: int | None,
+		iter_time: int,
 	) -> None:
 		if not enc_conf.encryption_password:
 			raise ValueError('No encryption password provided')
@@ -498,7 +498,7 @@ class DeviceHandler:
 		)
 
 		key_file = luks_handler.encrypt(
-			iter_time=iter_time or enc_conf.iter_time,
+			iter_time=iter_time,
 			pbkdf_memory=pbkdf_memory,
 			pbkdf=enc_conf.pbkdf,
 			cipher=enc_conf.cipher,

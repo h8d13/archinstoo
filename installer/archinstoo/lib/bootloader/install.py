@@ -20,7 +20,6 @@ from archinstoo.lib.exceptions import (
 from archinstoo.lib.hardware import SysInfo
 from archinstoo.lib.models.bootloader import Bootloader
 from archinstoo.lib.models.device import (
-	DiskEncryption,
 	EncryptionType,
 	LvmVolume,
 	PartitionModification,
@@ -33,6 +32,7 @@ from archinstoo.lib.utils.paths import LPath
 
 if TYPE_CHECKING:
 	from archinstoo.lib.installer import Installer
+	from archinstoo.lib.models.bootloader import BootloaderConfiguration
 	from archinstoo.lib.models.device import DiskLayoutConfiguration
 
 
@@ -79,7 +79,6 @@ class BootloaderInstaller:
 		self,
 		installation: Installer,
 		disk_config: DiskLayoutConfiguration,
-		disk_encryption: DiskEncryption,
 		kernel_params: list[str],
 		zram_enabled: bool,
 	) -> None:
@@ -89,7 +88,7 @@ class BootloaderInstaller:
 		self.arch_chroot = installation.arch_chroot
 		self.mkinitcpio = installation.mkinitcpio
 		self._disk_config = disk_config
-		self._enc = disk_encryption
+		self._enc = disk_config.encryption
 		# extra cmdline entries collected during the install (resume=), plus
 		# quiet/console= added by install(); a copy, the
 		# install's list stays put
@@ -131,14 +130,13 @@ class BootloaderInstaller:
 
 	def install(
 		self,
-		bootloader: Bootloader,
-		*,
-		uki_enabled: bool = False,
-		removable: bool = False,
-		quiet: bool = False,
-		splash: bool = False,
-		serial_console: str | None = None,
+		config: BootloaderConfiguration,
 	) -> None:
+		if (bootloader := config.bootloader) is None:
+			return
+
+		uki_enabled = config.uki
+		removable = config.removable
 		boot_partition, efi_partition, root = self._partitions()
 		self._pin_root_subvol = not self._disk_config.snapper_rollback(
 			bootloader
@@ -166,10 +164,10 @@ class BootloaderInstaller:
 			)
 			removable = False
 
-		if quiet:
+		if config.quiet:
 			self._add_param('quiet')
-		if serial_console:
-			self._add_param(f'console={serial_console}')
+		if config.serial_console:
+			self._add_param(f'console={config.serial_console}')
 
 		if uki_enabled:
 			# grub-btrfs cannot consume a UKI for snapshot entries; keep
@@ -182,7 +180,7 @@ class BootloaderInstaller:
 				root,
 				efi_partition,
 				keep_standalone_initramfs=keep_standalone,
-				splash=splash,
+				splash=config.splash,
 			)
 
 		match bootloader:

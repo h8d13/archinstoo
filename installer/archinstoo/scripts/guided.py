@@ -7,7 +7,7 @@ from archinstoo.lib.args import ArchConfig, get_arch_config_handler
 from archinstoo.lib.authentication.shell import install_shells
 from archinstoo.lib.bootloader.validation import validate_bootloader
 from archinstoo.lib.chroot import drop_to_shell, run_custom_user_commands
-from archinstoo.lib.configuration import resolve_config
+from archinstoo.lib.configuration import require_disk_config, resolve_config
 from archinstoo.lib.disk.device_handler import DeviceHandler
 from archinstoo.lib.disk.filesystem import FilesystemHandler
 from archinstoo.lib.disk.lsblk import disk_layouts
@@ -19,10 +19,7 @@ from archinstoo.lib.interactions.general_conf import (
 	PostInstallationAction,
 	select_post_installation,
 )
-from archinstoo.lib.models.device import (
-	DiskLayoutType,
-	EncryptionType,
-)
+from archinstoo.lib.models.device import DiskLayoutType
 from archinstoo.lib.models.users import User
 from archinstoo.lib.network.network_handler import install_network_config
 from archinstoo.lib.output import debug, error, info
@@ -74,7 +71,6 @@ def perform_installation(
 	with Installer(
 		mountpoint,
 		disk_config,
-		kernels=config.kernels,
 		handler=handler,
 		device_handler=device_handler,
 	) as installation:
@@ -84,12 +80,7 @@ def perform_installation(
 		# checks services (ntp, keyring sync)
 		installation.sanity_check()
 
-		if (
-			disk_config.config_type != DiskLayoutType.Pre_mount
-			and disk_config.disk_encryption
-			and disk_config.disk_encryption.encryption_type
-			!= EncryptionType.NO_ENCRYPTION
-		):
+		if disk_config.config_type != DiskLayoutType.Pre_mount:
 			# generate encryption key files for the mounted luks devices
 			installation.generate_key_files()
 
@@ -144,26 +135,13 @@ def perform_installation(
 		# /etc/grub.d/41_snapshots-btrfs, and grub-mkconfig only runs once, so
 		# the snapshots submenu is in grub.cfg from the first boot (and in every
 		# rolled-back grub.cfg)
-		if snapshot_type := disk_config.btrfs_snapshot_type():
-			installation.setup_btrfs_snapshot(
-				snapshot_type,
-				config.bootloader_config.bootloader
-				if config.bootloader_config
-				else None,
-			)
+		boot_config = config.bootloader_config
+		installation.setup_btrfs_snapshot(
+			boot_config.bootloader if boot_config else None
+		)
 
-		if (
-			config.bootloader_config
-			and config.bootloader_config.bootloader is not None
-		):
-			installation.add_bootloader(
-				config.bootloader_config.bootloader,
-				config.bootloader_config.uki,
-				config.bootloader_config.removable,
-				config.bootloader_config.quiet,
-				config.bootloader_config.splash,
-				config.bootloader_config.serial_console,
-			)
+		if boot_config:
+			installation.add_bootloader(boot_config)
 
 		# If user selected to copy the current ISO network configuration
 		# Perform a copy of the config
@@ -201,13 +179,11 @@ def perform_installation(
 			):
 				installation.set_keyboard(locale_config)
 
-		if (
-			profile_config := config.profile_config
-		) and profile_config.profiles:
-			users = config.auth_config.users if config.auth_config else []
-			for profile in profile_config.profiles:
-				profile.post_install(installation)
-				profile.provision(installation, users)
+			profile_handler.provision_profiles(
+				installation,
+				profile_config,
+				config.auth_config.users if config.auth_config else [],
+			)
 
 		if config.packages:
 			installation.add_additional_packages(config.packages)
@@ -288,9 +264,7 @@ def perform_installation(
 
 
 def _validate_silent(config: ArchConfig) -> None:
-	if not config.disk_config:
-		error('--silent needs disk_config in the config, nothing to install to')
-		raise SystemExit(1)
+	require_disk_config(config)
 
 	# the menu runs these before it lets you start; unattended skipped them
 	# entirely, so a bad pairing only showed up as a failed bootloader

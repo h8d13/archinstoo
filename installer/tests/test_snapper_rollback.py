@@ -9,11 +9,10 @@ import pytest
 
 from archinstoo.lib.bootloader.install import BootloaderInstaller
 from archinstoo.lib.hardware import SysInfo
-from archinstoo.lib.models.bootloader import Bootloader
+from archinstoo.lib.models.bootloader import Bootloader, BootloaderConfiguration
 from archinstoo.lib.models.device import (
 	BtrfsOptions,
 	DeviceModification,
-	DiskEncryption,
 	DiskLayoutConfiguration,
 	DiskLayoutType,
 	FilesystemType,
@@ -120,10 +119,9 @@ def test_boot_entry_leaves_the_root_unpinned_for_snapper(
 	BootloaderInstaller(
 		installation,  # type: ignore[arg-type]
 		config,
-		DiskEncryption(),
 		[],
 		zram_enabled=False,
-	).install(Bootloader.Systemd, removable=True)
+	).install(BootloaderConfiguration(Bootloader.Systemd))
 
 	entry = (tmp_path / 'boot/loader/entries/arch_linux.conf').read_text()
 	rootflags = 'rootflags=subvol=@ ' if pinned else ''

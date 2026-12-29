@@ -3,8 +3,6 @@ import time
 from typing import TYPE_CHECKING
 
 from archinstoo.lib.models.device import (
-	BOOT_ITER_TIME,
-	BOOT_PBKDF_MEMORY,
 	DeviceModification,
 	DiskEncryption,
 	DiskLayoutConfiguration,
@@ -87,7 +85,7 @@ class FilesystemHandler:
 		device_handler: DeviceHandler | None = None,
 	) -> None:
 		self._disk_config = disk_config
-		self._enc_config = disk_config.disk_encryption
+		self._enc_config = disk_config.encryption
 		self._device_handler = device_handler or DeviceHandler()
 
 	def perform_filesystem_operations(self, show_countdown: bool = True) -> None:
@@ -129,7 +127,7 @@ class FilesystemHandler:
 				(mod.device_path for mod in active_mods),
 			)
 
-		if self._enc_config:
+		if self._enc_config.partitions:
 			self._device_handler.luks_check_mapper_names(
 				(
 					name
@@ -150,10 +148,9 @@ class FilesystemHandler:
 			raise
 
 	def _teardown(self) -> None:
-		enc = self._enc_config or DiskEncryption(EncryptionType.NO_ENCRYPTION)
 		handler = self._device_handler
 		try:
-			teardown_layout(None, self._disk_config, enc, handler)
+			teardown_layout(None, self._disk_config, handler)
 		except Exception as err:
 			warn(f'Failed to tear down after disk error: {err}')
 
@@ -222,22 +219,10 @@ class FilesystemHandler:
 
 		for part_mod in create_or_modify_parts:
 			# partition will be encrypted
-			if (
-				self._enc_config is not None
-				and part_mod in self._enc_config.partitions
-			):
-				# GRUB has limited memory for argon2 decryption;
-				# use reduced pbkdf memory and iter time so
-				# GRUB can decrypt /boot
-				is_boot = part_mod.is_boot()
-				uses_argon2 = self._enc_config.pbkdf.is_argon2
-				pbkdf_memory = (
-					BOOT_PBKDF_MEMORY
-					if is_boot and uses_argon2
-					else None
+			if part_mod in self._enc_config.partitions:
+				pbkdf_memory, iter_time = self._enc_config.slot_limits(
+					part_mod
 				)
-				iter_time = BOOT_ITER_TIME if is_boot else None
-
 				self._device_handler.format_encrypted(
 					part_mod.safe_dev_path,
 					part_mod.mapper_name,
@@ -289,11 +274,7 @@ class FilesystemHandler:
 		if not self._disk_config.lvm_config:
 			return
 
-		if (
-			self._enc_config
-			and self._enc_config.encryption_type
-			!= EncryptionType.NO_ENCRYPTION
-		):
+		if self._enc_config.encryption_type != EncryptionType.NO_ENCRYPTION:
 			self._setup_lvm_encrypted(
 				self._disk_config.lvm_config,
 				self._enc_config,
@@ -475,22 +456,9 @@ class FilesystemHandler:
 
 			for part_mod in filtered_part:
 				if part_mod in enc_config.partitions:
-					# GRUB has limited memory for argon2 decryption;
-					# use reduced pbkdf memory and iter time for
-					# /boot so GRUB can decrypt it
-					is_boot = part_mod.is_boot()
-					uses_argon2 = enc_config.pbkdf.is_argon2
-					pbkdf_memory = (
-						BOOT_PBKDF_MEMORY
-						if is_boot and uses_argon2
-						else None
+					pbkdf_memory, iter_time = (
+						enc_config.slot_limits(part_mod)
 					)
-					iter_time = (
-						BOOT_ITER_TIME
-						if is_boot
-						else enc_config.iter_time
-					)
-
 					luks_handler = self._device_handler.encrypt(
 						part_mod.safe_dev_path,
 						part_mod.mapper_name,

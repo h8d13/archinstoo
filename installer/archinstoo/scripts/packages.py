@@ -55,7 +55,6 @@ def perform_installation(
 	with Installer(
 		Path('/'),
 		DiskLayoutConfiguration.running_system(),
-		kernels=[],
 		handler=handler,
 	) as installation:
 		# base is already there, we're on a running system
@@ -75,15 +74,14 @@ def perform_installation(
 			# driving the install through sudo/doas is the
 			# provision target and profile group wiring
 			# (seat/docker) reaches their account only
-			if profile_config.profiles:
-				users = (
-					[User(name, None, False)]
-					if (name := Host.invoking_username())
-					else []
-				)
-				for profile in profile_config.profiles:
-					profile.post_install(installation)
-					profile.provision(installation, users)
+			users = (
+				[User(name, None, False)]
+				if (name := Host.invoking_username())
+				else []
+			)
+			profile_handler.provision_profiles(
+				installation, profile_config, users
+			)
 
 		# Additional packages
 		if config.packages:

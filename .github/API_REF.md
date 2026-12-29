@@ -34,7 +34,7 @@ shared between scripts, not scripts (`_resolve.py`).
 - `--config <file>` / `--config-url <url>`: load saved selections, skip
   resume prompt.
 - `--silent`: config is the whole input, no menu, no confirm. The script's
-  `_validate_silent` fails loud on what the menu would have refused.
+  `validate_silent` fails loud on what the menu would have refused.
 - Only `--script` picks the code path. `ArchConfig.script` in the saved
   JSON is a label so a resume knows what produced it (`get_script()`).
 - Rootless (no root needed): `ROOTLESS_SCRIPTS` in
